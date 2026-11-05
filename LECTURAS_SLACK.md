@@ -3,6 +3,8 @@
 Fecha de revisión: 2 de noviembre de 2026 (America/Los_Angeles).
 Objetivo confirmado por Miranda: estamos eligiendo el tema del paper.
 
+Actualización del 4 de noviembre: la [lectura técnica](LECTURA_TECNICA_OCCAMAI.md) amplía estas notas, y la [propuesta para USF](PROPUESTA_RESEARCH_USF.md) ajusta las recomendaciones al syllabus de primavera 2027.
+
 ## Alcance de la revisión
 
 Se revisaron los mensajes visibles de los ocho canales de la captura en la app de Slack. El conector no encontró este workspace; la lectura se hizo directamente en **occamai**. En general, Slack avisó que el historial de más de 90 días está oculto por el plan gratuito. Este inventario no representa un archivo histórico completo.
