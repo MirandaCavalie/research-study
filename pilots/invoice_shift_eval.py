@@ -26,7 +26,7 @@ ATTRIBUTES = re.compile(r"site (FC-\d+); service date (\d{4}-\d{2}-\d{2}); (\d+)
 STREAM = re.compile(r"\bstream (ST-\d+)\b")
 FILED = re.compile(r"\bfiled (\d{4}-\d{2}-\d{2})", re.I)
 PLANNED = 108
-MAX_ATTEMPTS = 126
+MAX_ATTEMPTS = 150
 MAX_COMPLETION = 768
 COMPLETE = {"scored", "invalid_output"}
 TRANSIENT = {"http_429", "http_502", "http_503", "http_504", "TimeoutError", "URLError", "transport_error"}
@@ -125,6 +125,37 @@ def offline(cases):
     return {"retrieval_coverage_at_four": retrieval, "rules": rules}
 
 
+def citation_diagnostic(cases, predictions):
+    """Attribute exact IDs and unambiguous excerpts without changing the main score."""
+    indexed = {row["episode"]: row for row in predictions}
+    result = {arm: Counter(answered=0, correct_action_and_source=0, decisive_source=0) for arm in ARMS}
+    for case, gold, _ in cases:
+        prediction = indexed.get(case["episode"])
+        if prediction is None:
+            continue
+        counts = result[gold["arm"]]
+        counts["answered"] += 1
+        citations = prediction.get("evidence")
+        if not isinstance(citations, list):
+            continue
+        documents = {row["id"]: row["text"].casefold() for row in view(case, "archive")["documents"]}
+        recovered = set()
+        for citation in citations:
+            if not isinstance(citation, str):
+                continue
+            citation = citation.strip().strip("[]").removeprefix("ID ").strip().casefold()
+            if citation in documents:
+                recovered.add(citation)
+            elif len(citation) >= 24:
+                candidates = {ref for ref, body in documents.items() if citation in body}
+                if len(candidates) == 1:
+                    recovered.update(candidates)
+        found = gold["proofs"][0]["evidence"][-1] in recovered
+        counts["decisive_source"] += found
+        counts["correct_action_and_source"] += found and prediction["decision"] == gold["decision"]
+    return result
+
+
 def report(cases, attempts):
     slots = {(row["model"], row["episode"]): row for row in attempts}
     models = {}
@@ -134,6 +165,7 @@ def report(cases, attempts):
         statuses = dict(Counter(row["status"] for row in observed))
         models[model] = {"slot_statuses": statuses, "providers": sorted({row["provider"] for row in observed if row.get("provider")}),
                          "cost_usd": round(sum(row.get("cost") or 0 for row in attempts if row["model"] == model), 8),
+                         "posthoc_citation_diagnostic": citation_diagnostic(cases, predictions),
                          **comparison(cases, predictions)}
     return {"planned_slots": PLANNED, "attempts": len(attempts), "attempt_statuses": dict(Counter(r["status"] for r in attempts)),
             "cost_usd": round(sum(r.get("cost") or 0 for r in attempts), 8), "models": models, **offline(cases)}
