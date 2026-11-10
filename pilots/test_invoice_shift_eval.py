@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from invoice_evidence_eval import evidence_available, request_prediction
 from invoice_shift_cases import ARMS, episodes
-from invoice_shift_eval import matches, offline, view
+from invoice_shift_eval import MODELS, formatted_prompt, matches, offline, paired_contexts, view
 
 
 class InvoiceShiftTest(unittest.TestCase):
@@ -42,6 +42,33 @@ class InvoiceShiftTest(unittest.TestCase):
         report = offline(self.cases)['rules']
         self.assertEqual(report['literal_policy']['by_arm']['paraphrase']['invalid_output'], 12)
         self.assertEqual(report['known_policy_reference']['all_three_grounded'], 12)
+
+    def test_attributes_context_removes_only_records_and_retains_the_same_four_per_root(self):
+        retained = {}
+        for case, gold, _ in self.cases:
+            bundle = view(case, 'attributes')
+            self.assertEqual(len(bundle['documents']), 6)
+            self.assertTrue(evidence_available(bundle, gold))
+            ids = {doc['id'] for doc in bundle['documents'][2:]}
+            self.assertEqual(retained.setdefault(gold['root'], ids), ids)
+            self.assertEqual(bundle['documents'][2:], [doc for doc in case['archive'] if doc['id'] in ids])
+            instructions, question, policy, index, *records = formatted_prompt(case).split('\n\n')
+            retained_records = [record for record in records if record[1:].split(']', 1)[0] in ids]
+            self.assertEqual(formatted_prompt(case, 'attributes').split('\n\n'),
+                             [instructions, question, policy, index, *retained_records])
+
+    def test_paired_comparison_counts_corrections_and_excludes_unavailable_slots(self):
+        case, gold, _ = self.cases[0]
+        model = next(iter(MODELS))
+        row = {'episode': case['episode'], 'model': model, 'status': 'scored'}
+        correct = {'decision': gold['decision'], **gold['proofs'][0]}
+        before = [{**row, 'prediction': {**correct, 'decision': 'CLEAR'}}]
+        after = [{**row, 'prediction': correct}]
+        counts = paired_contexts(self.cases, before, after)[model]['reference']
+        self.assertEqual(counts['completed_pairs'], 1)
+        self.assertEqual(counts['action_correct'], {'fixed': 1, 'lost': 0})
+        self.assertEqual(counts['grounded_correct'], {'fixed': 1, 'lost': 0})
+        self.assertEqual(counts['false_clear'], {'fixed': 1, 'lost': 0})
 
     def test_disconnected_response_is_a_retryable_status(self):
         with patch('invoice_evidence_eval.build_opener') as opener:

@@ -13,7 +13,7 @@ import time
 
 from invoice_evidence_cases import FAMILIES
 from invoice_evidence_eval import DATE, LIMIT, TOKEN, answer, evidence_available, lexical, request_prediction
-from invoice_exception_eval import score, summarize
+from invoice_exception_eval import grade, score, summarize
 from invoice_shift_cases import ARMS, episodes
 
 
@@ -32,9 +32,9 @@ COMPLETE = {"scored", "invalid_output"}
 TRANSIENT = {"http_429", "http_502", "http_503", "http_504", "TimeoutError", "URLError", "transport_error"}
 
 
-def matches(case, line, *, fallback):
+def matches(case, line, *, fallback, attributes_only=False):
     cutoff = DATE.search(case["question"]).group()
-    stream = STREAM.search(line)
+    stream = None if attributes_only else STREAM.search(line)
     attrs = ATTRIBUTES.search(line).groups()
     eligible = []
     for doc in case["archive"]:
@@ -53,14 +53,20 @@ def view(case, name):
         selected = lexical(case)
     else:
         lines = case["start"][1]["text"].splitlines()[1:]
-        selected = [doc for line in lines for doc in matches(case, line, fallback=name == "composite")[:2]]
+        selected = [doc for line in lines for doc in matches(
+            case, line, fallback=name in {"composite", "attributes"}, attributes_only=name == "attributes"
+        )[:2]]
         if len(selected) > LIMIT:
             raise ValueError("Retrieval budget exceeded")
+        if name == "attributes":
+            # Keep the original archive order so the prompt only removes records.
+            retained = {doc["id"] for doc in selected}
+            selected = [doc for doc in case["archive"] if doc["id"] in retained]
     return {"episode": case["episode"], "documents": [*case["start"], *selected]}
 
 
-def formatted_prompt(case):
-    docs = view(case, "archive")["documents"]
+def formatted_prompt(case, context="archive"):
+    docs = view(case, context)["documents"]
     archive = "\n\n".join(f"[{doc['id']}] {doc['text']}" for doc in docs)
     return (
         "Resolve the invoice exception from the records below. Return JSON with decision, clauses, evidence and missing. "
@@ -86,8 +92,8 @@ def rule_decision(case, info, *, known_policy):
     return answer(case, doc, decision)
 
 
-def comparison(cases, predictions):
-    records = score([(view(case, "archive"), gold, None) for case, gold, _ in cases], predictions)["episodes"]
+def comparison(cases, predictions, context="archive"):
+    records = score([(view(case, context), gold, None) for case, gold, _ in cases], predictions)["episodes"]
     indexed = {row["episode"]: row for row in predictions}
     gold_by_episode = {gold["episode"]: gold for _, gold, _ in cases}
     by_arm = {}
@@ -125,7 +131,7 @@ def offline(cases):
     return {"retrieval_coverage_at_four": retrieval, "rules": rules}
 
 
-def citation_diagnostic(cases, predictions):
+def citation_diagnostic(cases, predictions, context="archive"):
     """Attribute exact IDs and unambiguous excerpts without changing the main score."""
     indexed = {row["episode"]: row for row in predictions}
     result = {arm: Counter(answered=0, correct_action_and_source=0, decisive_source=0) for arm in ARMS}
@@ -138,7 +144,7 @@ def citation_diagnostic(cases, predictions):
         citations = prediction.get("evidence")
         if not isinstance(citations, list):
             continue
-        documents = {row["id"]: row["text"].casefold() for row in view(case, "archive")["documents"]}
+        documents = {row["id"]: row["text"].casefold() for row in view(case, context)["documents"]}
         recovered = set()
         for citation in citations:
             if not isinstance(citation, str):
@@ -156,7 +162,7 @@ def citation_diagnostic(cases, predictions):
     return result
 
 
-def report(cases, attempts):
+def report(cases, attempts, context="archive"):
     slots = {(row["model"], row["episode"]): row for row in attempts}
     models = {}
     for model in MODELS:
@@ -165,22 +171,52 @@ def report(cases, attempts):
         statuses = dict(Counter(row["status"] for row in observed))
         models[model] = {"slot_statuses": statuses, "providers": sorted({row["provider"] for row in observed if row.get("provider")}),
                          "cost_usd": round(sum(row.get("cost") or 0 for row in attempts if row["model"] == model), 8),
-                         "posthoc_citation_diagnostic": citation_diagnostic(cases, predictions),
-                         **comparison(cases, predictions)}
+                         "posthoc_citation_diagnostic": citation_diagnostic(cases, predictions, context),
+                         **comparison(cases, predictions, context)}
     return {"planned_slots": PLANNED, "attempts": len(attempts), "attempt_statuses": dict(Counter(r["status"] for r in attempts)),
             "cost_usd": round(sum(r.get("cost") or 0 for r in attempts), 8), "models": models, **offline(cases)}
 
 
-def run(cases, key, path, attempts):
-    if len(cases) * len(MODELS) != PLANNED or any(len(formatted_prompt(case).encode()) > 4600 for case, _, _ in cases):
+def paired_contexts(cases, archive_attempts, filtered_attempts):
+    """Count within-model, within-episode changes in action and evidence grade."""
+    slots = [{(row["model"], row["episode"]): row for row in attempts}
+             for attempts in (archive_attempts, filtered_attempts)]
+    result = {}
+    for model in MODELS:
+        by_arm = {arm: {"completed_pairs": 0, **{
+            metric: {"fixed": 0, "lost": 0} for metric in ("action_correct", "grounded_correct", "false_clear")
+        }} for arm in ARMS}
+        for case, gold, _ in cases:
+            archive, filtered = [rows.get((model, case["episode"]), {}) for rows in slots]
+            if archive.get("status") not in COMPLETE or filtered.get("status") not in COMPLETE:
+                continue
+            arm = by_arm[gold["arm"]]
+            arm["completed_pairs"] += 1
+            before = grade(view(case, "archive"), gold, archive.get("prediction", {}))
+            after = grade(view(case, "attributes"), gold, filtered.get("prediction", {}))
+            for metric in ("action_correct", "grounded_correct", "false_clear"):
+                if before[metric] != after[metric]:
+                    improved = before[metric] if metric == "false_clear" else after[metric]
+                    arm[metric]["fixed" if improved else "lost"] += 1
+        result[model] = by_arm
+    return result
+
+
+def run(cases, key, path, attempts, context="archive"):
+    if len(cases) * len(MODELS) != PLANNED or any(len(formatted_prompt(case, context).encode()) > 4600 for case, _, _ in cases):
         raise ValueError("Frozen request limits changed")
+    if context == "attributes" and not all(
+        len(bundle["documents"]) == LIMIT + 2 and evidence_available(bundle, gold)
+        for case, gold, _ in cases for bundle in [view(case, context)]
+    ):
+        raise ValueError("A filtered case is missing its four records or decisive evidence")
     slots = {(r["model"], r["episode"]): r for r in attempts}
     eligible = set(MODELS)
     next_start = 0.0
     providers = {}
 
     def call(model, case):
-        return request_prediction(key, model, MODELS[model], {"episode": case["episode"]}, formatted_prompt(case),
+        return request_prediction(key, model, MODELS[model], {"episode": case["episode"], "context": context}, formatted_prompt(case, context),
                                   disable_reasoning=model.startswith("qwen/"), max_tokens=MAX_COMPLETION)
 
     def pending_work(retries):
@@ -234,7 +270,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("offline", "models", "replay"))
     parser.add_argument("--trace", type=Path)
+    parser.add_argument("--context", choices=("archive", "attributes"), default="archive")
+    parser.add_argument("--archive-trace", type=Path, help="Compare a filtered trace against the full archive")
     args = parser.parse_args()
+    if args.archive_trace and args.context != "attributes":
+        parser.error("--archive-trace requires --context attributes")
     cases = list(episodes())
     if args.mode == "offline":
         result = offline(cases)
@@ -242,12 +282,20 @@ def main():
         if args.trace is None:
             parser.error("models and replay require --trace")
         attempts = [json.loads(line) for line in args.trace.read_text().splitlines() if line.strip()] if args.trace.exists() else []
+        if any(row.get("context", "archive") != args.context for row in attempts):
+            parser.error("The trace contains a different context")
         if args.mode == "models":
             key = os.environ.get("OPENROUTER_API_KEY") or getpass("OpenRouter API key: ")
             if not key:
                 raise SystemExit("An OpenRouter API key is required")
-            attempts = run(cases, key, args.trace, attempts)
-        result = report(cases, attempts)
+            attempts = run(cases, key, args.trace, attempts, args.context)
+        result = report(cases, attempts, args.context)
+        if args.archive_trace:
+            reference = [json.loads(line) for line in args.archive_trace.read_text().splitlines() if line.strip()]
+            if any(row.get("context", "archive") != "archive" for row in reference):
+                parser.error("The archive trace contains filtered responses")
+            result["archive_models"] = report(cases, reference)["models"]
+            result["paired_contexts"] = paired_contexts(cases, reference, attempts)
     print(json.dumps(result, indent=2))
 
 
