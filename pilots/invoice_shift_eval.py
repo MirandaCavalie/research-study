@@ -29,7 +29,7 @@ PLANNED = 108
 MAX_ATTEMPTS = 126
 MAX_COMPLETION = 768
 COMPLETE = {"scored", "invalid_output"}
-TRANSIENT = {"http_429", "http_502", "http_503", "http_504", "TimeoutError", "URLError"}
+TRANSIENT = {"http_429", "http_502", "http_503", "http_504", "TimeoutError", "URLError", "transport_error"}
 
 
 def matches(case, line, *, fallback):

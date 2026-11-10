@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 from getpass import getpass
+from http.client import HTTPException
 import json
 from math import log
 import os
@@ -178,6 +179,8 @@ def request_prediction(key, model, route, metadata, content, *, disable_reasonin
         return {**row, "status": f"http_{exc.code}", **({"retry_after": int(retry)} if retry.isdecimal() else {})}
     except (URLError, TimeoutError, ValueError) as exc:
         return {**row, "status": type(exc).__name__}
+    except (HTTPException, OSError):
+        return {**row, "status": "transport_error"}
     usage = result.get("usage") or {}
     row.update({"provider": result.get("provider"), "latency_ms": round((time.monotonic() - started) * 1000),
                 **{k: usage.get(k) for k in ("cost", "prompt_tokens", "completion_tokens")}})

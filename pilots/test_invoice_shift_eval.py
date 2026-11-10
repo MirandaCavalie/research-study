@@ -1,8 +1,10 @@
 """Regression checks for independent perturbations and fallback linkage."""
 
+from http.client import RemoteDisconnected
 import unittest
+from unittest.mock import patch
 
-from invoice_evidence_eval import evidence_available
+from invoice_evidence_eval import evidence_available, request_prediction
 from invoice_shift_cases import ARMS, episodes
 from invoice_shift_eval import matches, offline, view
 
@@ -40,6 +42,13 @@ class InvoiceShiftTest(unittest.TestCase):
         report = offline(self.cases)['rules']
         self.assertEqual(report['literal_policy']['by_arm']['paraphrase']['invalid_output'], 12)
         self.assertEqual(report['known_policy_reference']['all_three_grounded'], 12)
+
+    def test_disconnected_response_is_a_retryable_status(self):
+        with patch('invoice_evidence_eval.build_opener') as opener:
+            opener.return_value.open.side_effect = RemoteDisconnected()
+            result = request_prediction('test-key', 'test-model', ('test-route', 'test-provider'), {'episode': 'demo'}, 'prompt')
+        self.assertEqual(result['status'], 'transport_error')
+        self.assertNotIn('test-key', str(result))
 
 
 if __name__ == '__main__':
