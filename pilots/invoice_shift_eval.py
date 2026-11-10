@@ -27,6 +27,7 @@ STREAM = re.compile(r"\bstream (ST-\d+)\b")
 FILED = re.compile(r"\bfiled (\d{4}-\d{2}-\d{2})", re.I)
 PLANNED = 108
 MAX_ATTEMPTS = 126
+MAX_COMPLETION = 768
 COMPLETE = {"scored", "invalid_output"}
 TRANSIENT = {"http_429", "http_502", "http_503", "http_504", "TimeoutError", "URLError"}
 
@@ -148,7 +149,7 @@ def run(cases, key, path, attempts):
 
     def call(model, case):
         return request_prediction(key, model, MODELS[model], {"episode": case["episode"]}, formatted_prompt(case),
-                                  disable_reasoning=model.startswith("qwen/"))
+                                  disable_reasoning=model.startswith("qwen/"), max_tokens=MAX_COMPLETION)
 
     def pending_work(retries):
         return [(model, case) for case, _, _ in sorted(cases, key=lambda x: x[0]["episode"])

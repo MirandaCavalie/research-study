@@ -154,14 +154,14 @@ def request_model(key, model, case, view, route=None):
     return request_prediction(key, model, route or MODELS[model], {"view": view, "episode": case["episode"]}, prompt(case, view))
 
 
-def request_prediction(key, model, route, metadata, content, *, disable_reasoning=True):
-    provider, reported = route or MODELS[model]
+def request_prediction(key, model, route, metadata, content, *, disable_reasoning=True, max_tokens=192):
+    provider, reported = route
     row = {"model": model, "route": provider, **metadata}
     if len(content.encode()) > 4600:
         raise ValueError("The development prompt exceeds its byte budget")
     payload = {
         "model": model, "messages": [{"role": "user", "content": content}], "response_format": RESPONSE_SCHEMA,
-        "temperature": 0, "max_tokens": 192,
+        "temperature": 0, "max_tokens": max_tokens,
         "provider": {"only": [provider], "allow_fallbacks": False, "require_parameters": True,
                      "max_price": {"prompt": 3, "completion": 15, "request": 0}},
     }
@@ -181,6 +181,9 @@ def request_prediction(key, model, route, metadata, content, *, disable_reasonin
     usage = result.get("usage") or {}
     row.update({"provider": result.get("provider"), "latency_ms": round((time.monotonic() - started) * 1000),
                 **{k: usage.get(k) for k in ("cost", "prompt_tokens", "completion_tokens")}})
+    details = usage.get("completion_tokens_details") or {}
+    if details.get("reasoning_tokens") is not None:
+        row["reasoning_tokens"] = details["reasoning_tokens"]
     if result.get("model") != model or row["provider"] != reported or not result.get("choices"):
         return {**row, "status": "unverified_response"}
     choice = result["choices"][0]
