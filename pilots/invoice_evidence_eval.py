@@ -151,17 +151,22 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def request_model(key, model, case, view, route=None):
+    return request_prediction(key, model, route or MODELS[model], {"view": view, "episode": case["episode"]}, prompt(case, view))
+
+
+def request_prediction(key, model, route, metadata, content, *, disable_reasoning=True):
     provider, reported = route or MODELS[model]
-    row = {"model": model, "view": view, "episode": case["episode"], "route": provider}
-    content = prompt(case, view)
-    if len(content.encode()) > 3600:
+    row = {"model": model, "route": provider, **metadata}
+    if len(content.encode()) > 4600:
         raise ValueError("The development prompt exceeds its byte budget")
     payload = {
         "model": model, "messages": [{"role": "user", "content": content}], "response_format": RESPONSE_SCHEMA,
-        "reasoning": {"enabled": False}, "temperature": 0, "max_tokens": 192,
+        "temperature": 0, "max_tokens": 192,
         "provider": {"only": [provider], "allow_fallbacks": False, "require_parameters": True,
                      "max_price": {"prompt": 3, "completion": 15, "request": 0}},
     }
+    if disable_reasoning:
+        payload["reasoning"] = {"enabled": False}
     request = Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps(payload).encode(),
                       headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     started = time.monotonic()

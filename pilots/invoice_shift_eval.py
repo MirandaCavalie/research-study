@@ -1,0 +1,222 @@
+"""Run matched, independent shifts for small open-weight invoice models."""
+
+import argparse
+from collections import Counter
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from getpass import getpass
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+from invoice_evidence_cases import FAMILIES
+from invoice_evidence_eval import DATE, LIMIT, TOKEN, answer, evidence_available, lexical, request_prediction
+from invoice_exception_eval import score, summarize
+from invoice_shift_cases import ARMS, episodes
+
+
+MODELS = {
+    "qwen/qwen3.5-9b": ("deepinfra/bf16", "DeepInfra"),
+    "google/gemma-3-12b-it": ("deepinfra/bf16", "DeepInfra"),
+    "meta-llama/llama-3.1-8b-instruct": ("coreweave/bf16", "CoreWeave"),
+}
+ATTRIBUTES = re.compile(r"site (FC-\d+); service date (\d{4}-\d{2}-\d{2}); (\d+) units")
+STREAM = re.compile(r"\bstream (ST-\d+)\b")
+FILED = re.compile(r"\bfiled (\d{4}-\d{2}-\d{2})", re.I)
+PLANNED = 108
+MAX_ATTEMPTS = 126
+COMPLETE = {"scored", "invalid_output"}
+TRANSIENT = {"http_429", "http_502", "http_503", "http_504", "TimeoutError", "URLError"}
+
+
+def matches(case, line, *, fallback):
+    cutoff = DATE.search(case["question"]).group()
+    stream = STREAM.search(line)
+    attrs = ATTRIBUTES.search(line).groups()
+    eligible = []
+    for doc in case["archive"]:
+        text = doc["text"]
+        date = FILED.search(text).group(1)
+        same = stream.group(1) in TOKEN.findall(text) if stream else fallback and ATTRIBUTES.search(text).groups() == attrs
+        if same and date <= cutoff:
+            eligible.append((date, doc["id"], doc))
+    return [doc for _, _, doc in sorted(eligible, reverse=True)]
+
+
+def view(case, name):
+    if name == "archive":
+        selected = case["archive"]
+    elif name == "bm25":
+        selected = lexical(case)
+    else:
+        lines = case["start"][1]["text"].splitlines()[1:]
+        selected = [doc for line in lines for doc in matches(case, line, fallback=name == "composite")[:2]]
+        if len(selected) > LIMIT:
+            raise ValueError("Retrieval budget exceeded")
+    return {"episode": case["episode"], "documents": [*case["start"], *selected]}
+
+
+def formatted_prompt(case):
+    docs = view(case, "archive")["documents"]
+    archive = "\n\n".join(f"[{doc['id']}] {doc['text']}" for doc in docs)
+    return (
+        "Resolve the invoice exception from the records below. Return JSON with decision, clauses, evidence and missing. "
+        "Decisions are CLEAR, HOLD or NEEDS_REVIEW. Cite the active clause and exactly three records: the policy, the archive cross-reference and the controlling entry. "
+        "Use the bare values inside brackets as evidence strings, with no brackets or prefix. "
+        'Use missing=["final_source_record"] when the controlling entry lacks the required final evidence. Otherwise use missing=[].\n\n'
+        f"Request: {case['question']}\n\n{archive}"
+    )
+
+
+def rule_decision(case, info, *, known_policy):
+    if known_policy:
+        title, phrases = info["source"], info["wording"]
+    else:
+        policy = case["start"][0]["text"]
+        selected = next(((title, words) for modes in FAMILIES.values() for title, text, words in modes if text in policy), None)
+        if selected is None:
+            return None
+        title, phrases = selected
+    line = next(line for line in case["start"][1]["text"].splitlines()[1:] if line.startswith(f"{title}:"))
+    doc = matches(case, line, fallback=True)[0]
+    decision = next(label for label, phrase in phrases.items() if phrase in doc["text"])
+    return answer(case, doc, decision)
+
+
+def comparison(cases, predictions):
+    records = score([(view(case, "archive"), gold, None) for case, gold, _ in cases], predictions)["episodes"]
+    indexed = {row["episode"]: row for row in predictions}
+    gold_by_episode = {gold["episode"]: gold for _, gold, _ in cases}
+    by_arm = {}
+    grounded = {}
+    for arm in ARMS:
+        rows = [row for row in records if row["arm"] == arm]
+        by_arm[arm] = {k: v for k, v in summarize(rows).items() if not k.startswith("pairs_")}
+        grounded[arm] = {row["root"]: row["grounded_correct"] for row in rows}
+        decisive = both = 0
+        for row in rows:
+            prediction = indexed.get(row["episode"], {})
+            citations = prediction.get("evidence")
+            target = gold_by_episode[row["episode"]]["proofs"][0]["evidence"][-1]
+            found = isinstance(citations, list) and target in citations
+            decisive += found
+            both += found and row["action_correct"]
+        by_arm[arm].update(decisive_cited=decisive, correct_action_and_decisive_cited=both)
+    paired = {}
+    for arm in ARMS[1:]:
+        paired[arm] = {
+            "lost_grounded_vs_reference": sum(grounded["reference"][root] and not value for root, value in grounded[arm].items()),
+            "gained_grounded_vs_reference": sum(value and not grounded["reference"][root] for root, value in grounded[arm].items()),
+        }
+    return {"by_arm": by_arm, "matched_effects": paired,
+            "all_three_grounded": sum(all(grounded[arm][root] for arm in ARMS) for root in grounded["reference"])}
+
+
+def offline(cases):
+    retrieval = {name: {arm: sum(evidence_available(view(case, name), gold) for case, gold, _ in cases if gold["arm"] == arm)
+                        for arm in ARMS} for name in ("exact", "composite", "bm25")}
+    rules = {}
+    for name, known in (("literal_policy", False), ("known_policy_reference", True)):
+        predictions = [p for case, _, info in cases if (p := rule_decision(case, info, known_policy=known)) is not None]
+        rules[name] = comparison(cases, predictions)
+    return {"retrieval_coverage_at_four": retrieval, "rules": rules}
+
+
+def report(cases, attempts):
+    slots = {(row["model"], row["episode"]): row for row in attempts}
+    models = {}
+    for model in MODELS:
+        observed = [row for (m, _), row in slots.items() if m == model]
+        predictions = [{"episode": row["episode"], **row["prediction"]} for row in observed if row["status"] == "scored"]
+        statuses = dict(Counter(row["status"] for row in observed))
+        models[model] = {"slot_statuses": statuses, "providers": sorted({row["provider"] for row in observed if row.get("provider")}),
+                         "cost_usd": round(sum(row.get("cost") or 0 for row in attempts if row["model"] == model), 8),
+                         **comparison(cases, predictions)}
+    return {"planned_slots": PLANNED, "attempts": len(attempts), "attempt_statuses": dict(Counter(r["status"] for r in attempts)),
+            "cost_usd": round(sum(r.get("cost") or 0 for r in attempts), 8), "models": models, **offline(cases)}
+
+
+def run(cases, key, path, attempts):
+    if len(cases) * len(MODELS) != PLANNED or any(len(formatted_prompt(case).encode()) > 4600 for case, _, _ in cases):
+        raise ValueError("Frozen request limits changed")
+    slots = {(r["model"], r["episode"]): r for r in attempts}
+    eligible = set(MODELS)
+    next_start = 0.0
+    providers = {}
+
+    def call(model, case):
+        return request_prediction(key, model, MODELS[model], {"episode": case["episode"]}, formatted_prompt(case),
+                                  disable_reasoning=model.startswith("qwen/"))
+
+    def pending_work(retries):
+        return [(model, case) for case, _, _ in sorted(cases, key=lambda x: x[0]["episode"])
+                for model in MODELS if model in eligible and (
+                    (model, case["episode"]) not in slots or
+                    (retries and slots[model, case["episode"]]["status"] in TRANSIENT)
+                )]
+
+    with path.open("a", encoding="utf-8") as trace, ThreadPoolExecutor(max_workers=3) as pool:
+        def save(row):
+            attempts.append(row)
+            slots[row["model"], row["episode"]] = row
+            trace.write(json.dumps(row, separators=(",", ":")) + "\n")
+            trace.flush()
+            if len(attempts) % 12 == 0:
+                print(f"{len(attempts)} API attempts; {sum(r['status'] in COMPLETE for r in slots.values())} completed slots", file=sys.stderr, flush=True)
+
+        for model in MODELS:
+            if not any(m == model for m, _ in slots):
+                row = call(model, cases[0][0])
+                save(row)
+                print(f"{model}: {row['status']}", file=sys.stderr, flush=True)
+                if row["status"] not in COMPLETE | TRANSIENT:
+                    eligible.discard(model)
+        for retries in (False, True):
+            queue = pending_work(retries)
+            if retries and queue:
+                print(f"Retrying up to {min(len(queue), MAX_ATTEMPTS-len(attempts))} unavailable slots", file=sys.stderr, flush=True)
+                time.sleep(32)
+            waiting = set()
+            for model, case in queue:
+                if len(attempts) + len(waiting) >= MAX_ATTEMPTS:
+                    break
+                if len(waiting) >= 3:
+                    finished, waiting = wait(waiting, return_when=FIRST_COMPLETED)
+                    for job in finished:
+                        save(job.result())
+                provider = MODELS[model][1]
+                time.sleep(max(0, max(next_start, providers.get(provider, 0)) - time.monotonic()))
+                now = time.monotonic()
+                next_start = now + 2.4
+                providers[provider] = now + 3.6
+                waiting.add(pool.submit(call, model, case))
+            for job in waiting:
+                save(job.result())
+    return attempts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("offline", "models", "replay"))
+    parser.add_argument("--trace", type=Path)
+    args = parser.parse_args()
+    cases = list(episodes())
+    if args.mode == "offline":
+        result = offline(cases)
+    else:
+        if args.trace is None:
+            parser.error("models and replay require --trace")
+        attempts = [json.loads(line) for line in args.trace.read_text().splitlines() if line.strip()] if args.trace.exists() else []
+        if args.mode == "models":
+            key = os.environ.get("OPENROUTER_API_KEY") or getpass("OpenRouter API key: ")
+            if not key:
+                raise SystemExit("An OpenRouter API key is required")
+            attempts = run(cases, key, args.trace, attempts)
+        result = report(cases, attempts)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
