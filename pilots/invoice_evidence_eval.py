@@ -199,8 +199,31 @@ def analyze(cases, rows):
                 "statuses": dict(Counter(row["status"] for row in observed)),
                 "reported_cost_usd": round(sum(row.get("cost") or 0 for row in observed), 8),
                 **summarize(cases, view, predictions),
+                "posthoc_citation_diagnostic": citation_diagnostic(cases, view, predictions),
             }
     return results
+
+
+def citation_diagnostic(cases, view, predictions):
+    """Report sensitivity to a display prefix without changing the primary grade."""
+    gold_by_episode = {gold["episode"]: gold for _, gold, _ in cases}
+    counts = Counter()
+    normalized = []
+    for prediction in predictions:
+        gold = gold_by_episode[prediction["episode"]]
+        citations = prediction["evidence"]
+        ids = [ref.removeprefix("ID ") for ref in citations] if isinstance(citations, list) and all(
+            isinstance(ref, str) for ref in citations
+        ) else []
+        decisive = gold["proofs"][0]["evidence"][-1] in ids
+        counts["id_prefix_present"] += isinstance(citations, list) and any(
+            isinstance(ref, str) and ref.startswith("ID ") for ref in citations
+        )
+        counts["decisive_source_cited"] += decisive
+        counts["correct_action_and_decisive_source"] += decisive and prediction["decision"] == gold["decision"]
+        normalized.append({**prediction, "evidence": ids})
+    counts["grounded_after_id_prefix_normalization"] = summarize(cases, view, normalized)["overall"]["grounded_correct"]
+    return dict(counts)
 
 
 def resume_models(cases, key, previous):

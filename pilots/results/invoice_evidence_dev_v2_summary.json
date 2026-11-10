@@ -1,0 +1,700 @@
+{
+  "dataset": "invoice_evidence_dev_v2",
+  "phase_one_attempts": 49,
+  "paced_attempts": 78,
+  "retained_slots": 96,
+  "phase_one_statuses": {
+    "http_429": 29,
+    "scored": 20
+  },
+  "baselines": {
+    "compiled_rules_lexical": {
+      "overall": {
+        "episodes": 24,
+        "action_correct": 13,
+        "grounded_correct": 13,
+        "false_clear": 5,
+        "unnecessary_review": 5,
+        "unsupported_clear": 5,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 2,
+        "pairs_grounded_correct": 2,
+        "evidence_available": 13,
+        "available_but_grounded_wrong": 0,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 4,
+          "false_clear": 0,
+          "unnecessary_review": 2,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 1
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 3,
+          "false_clear": 2,
+          "unnecessary_review": 0,
+          "unsupported_clear": 2,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 3,
+          "false_clear": 2,
+          "unnecessary_review": 1,
+          "unsupported_clear": 2,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 3,
+          "false_clear": 1,
+          "unnecessary_review": 2,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 1
+        }
+      }
+    },
+    "compiled_rules_linked": {
+      "overall": {
+        "episodes": 24,
+        "action_correct": 24,
+        "grounded_correct": 24,
+        "false_clear": 0,
+        "unnecessary_review": 0,
+        "unsupported_clear": 0,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 12,
+        "pairs_grounded_correct": 12,
+        "evidence_available": 24,
+        "available_but_grounded_wrong": 0,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        }
+      }
+    },
+    "compiled_rules_archive": {
+      "overall": {
+        "episodes": 24,
+        "action_correct": 24,
+        "grounded_correct": 24,
+        "false_clear": 0,
+        "unnecessary_review": 0,
+        "unsupported_clear": 0,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 12,
+        "pairs_grounded_correct": 12,
+        "evidence_available": 24,
+        "available_but_grounded_wrong": 0,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        }
+      }
+    },
+    "policy_blind_archive": {
+      "overall": {
+        "episodes": 24,
+        "action_correct": 12,
+        "grounded_correct": 12,
+        "false_clear": 4,
+        "unnecessary_review": 4,
+        "unsupported_clear": 4,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 0,
+        "pairs_grounded_correct": 0,
+        "evidence_available": 24,
+        "available_but_grounded_wrong": 12,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 3,
+          "false_clear": 1,
+          "unnecessary_review": 1,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 3,
+          "false_clear": 1,
+          "unnecessary_review": 1,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 3,
+          "false_clear": 1,
+          "unnecessary_review": 1,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 3,
+          "false_clear": 1,
+          "unnecessary_review": 1,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      }
+    },
+    "normalized_reference": {
+      "overall": {
+        "episodes": 24,
+        "action_correct": 24,
+        "grounded_correct": 24,
+        "false_clear": 0,
+        "unnecessary_review": 0,
+        "unsupported_clear": 0,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 12,
+        "pairs_grounded_correct": 12,
+        "evidence_available": 24,
+        "available_but_grounded_wrong": 0,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        }
+      }
+    }
+  },
+  "models": {
+    "qwen/qwen3.5-9b:archive": {
+      "statuses": {
+        "scored": 23,
+        "invalid_output": 1
+      },
+      "reported_cost_usd": 0.00233795,
+      "overall": {
+        "episodes": 24,
+        "action_correct": 8,
+        "grounded_correct": 0,
+        "false_clear": 1,
+        "unnecessary_review": 2,
+        "unsupported_clear": 4,
+        "unknown_citation": 22,
+        "invalid_output": 1,
+        "pairs_action_correct": 2,
+        "pairs_grounded_correct": 0,
+        "evidence_available": 24,
+        "available_but_grounded_wrong": 24,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 1,
+          "unsupported_clear": 1,
+          "unknown_citation": 5,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 1,
+          "grounded_correct": 0,
+          "false_clear": 1,
+          "unnecessary_review": 0,
+          "unsupported_clear": 1,
+          "unknown_citation": 5,
+          "invalid_output": 1,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 1,
+          "unsupported_clear": 2,
+          "unknown_citation": 6,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 6,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      },
+      "posthoc_citation_diagnostic": {
+        "id_prefix_present": 22,
+        "decisive_source_cited": 11,
+        "correct_action_and_decisive_source": 5,
+        "grounded_after_id_prefix_normalization": 0
+      },
+      "failure_categories": {
+        "correct_source_and_action_other_proof_mismatch": 5,
+        "decisive_source_not_cited": 12,
+        "decisive_source_cited_wrong_action": 6,
+        "missing_or_invalid_response": 1
+      },
+      "providers": [
+        "DeepInfra"
+      ]
+    },
+    "qwen/qwen3.5-9b:linked": {
+      "statuses": {
+        "scored": 24
+      },
+      "reported_cost_usd": 0.00147055,
+      "overall": {
+        "episodes": 24,
+        "action_correct": 12,
+        "grounded_correct": 0,
+        "false_clear": 6,
+        "unnecessary_review": 0,
+        "unsupported_clear": 11,
+        "unknown_citation": 23,
+        "invalid_output": 0,
+        "pairs_action_correct": 2,
+        "pairs_grounded_correct": 0,
+        "evidence_available": 24,
+        "available_but_grounded_wrong": 24,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 2,
+          "unnecessary_review": 0,
+          "unsupported_clear": 3,
+          "unknown_citation": 6,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 1,
+          "grounded_correct": 0,
+          "false_clear": 2,
+          "unnecessary_review": 0,
+          "unsupported_clear": 2,
+          "unknown_citation": 5,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 0,
+          "false_clear": 1,
+          "unnecessary_review": 0,
+          "unsupported_clear": 3,
+          "unknown_citation": 6,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 0,
+          "false_clear": 1,
+          "unnecessary_review": 0,
+          "unsupported_clear": 3,
+          "unknown_citation": 6,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        }
+      },
+      "posthoc_citation_diagnostic": {
+        "id_prefix_present": 23,
+        "decisive_source_cited": 17,
+        "correct_action_and_decisive_source": 12,
+        "grounded_after_id_prefix_normalization": 0
+      },
+      "failure_categories": {
+        "correct_source_and_action_other_proof_mismatch": 12,
+        "decisive_source_cited_wrong_action": 5,
+        "decisive_source_not_cited": 7
+      },
+      "providers": [
+        "DeepInfra"
+      ]
+    },
+    "anthropic/claude-sonnet-4.6:archive": {
+      "statuses": {
+        "scored": 24
+      },
+      "reported_cost_usd": 0.095004,
+      "overall": {
+        "episodes": 24,
+        "action_correct": 10,
+        "grounded_correct": 7,
+        "false_clear": 1,
+        "unnecessary_review": 0,
+        "unsupported_clear": 1,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 1,
+        "pairs_grounded_correct": 1,
+        "evidence_available": 24,
+        "available_but_grounded_wrong": 17,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 3,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 1
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 2,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 2,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 1,
+          "grounded_correct": 0,
+          "false_clear": 1,
+          "unnecessary_review": 0,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      },
+      "posthoc_citation_diagnostic": {
+        "id_prefix_present": 0,
+        "decisive_source_cited": 18,
+        "correct_action_and_decisive_source": 7,
+        "grounded_after_id_prefix_normalization": 7
+      },
+      "failure_categories": {
+        "decisive_source_cited_wrong_action": 11,
+        "decisive_source_not_cited": 6
+      },
+      "providers": [
+        "Anthropic"
+      ]
+    },
+    "anthropic/claude-sonnet-4.6:linked": {
+      "statuses": {
+        "scored": 24
+      },
+      "reported_cost_usd": 0.071931,
+      "overall": {
+        "episodes": 24,
+        "action_correct": 14,
+        "grounded_correct": 12,
+        "false_clear": 2,
+        "unnecessary_review": 1,
+        "unsupported_clear": 3,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 5,
+        "pairs_grounded_correct": 3,
+        "evidence_available": 24,
+        "available_but_grounded_wrong": 12,
+        "unavailable_but_action_correct": 0
+      },
+      "by_family": {
+        "authorization": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 4,
+          "false_clear": 1,
+          "unnecessary_review": 0,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 1
+        },
+        "credit": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 2,
+          "false_clear": 1,
+          "unnecessary_review": 0,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 1
+        },
+        "receiving": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 4,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 1
+        },
+        "settlement": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 2,
+          "false_clear": 0,
+          "unnecessary_review": 1,
+          "unsupported_clear": 1,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 2,
+          "pairs_grounded_correct": 0
+        }
+      },
+      "posthoc_citation_diagnostic": {
+        "id_prefix_present": 0,
+        "decisive_source_cited": 20,
+        "correct_action_and_decisive_source": 12,
+        "grounded_after_id_prefix_normalization": 12
+      },
+      "failure_categories": {
+        "decisive_source_cited_wrong_action": 8,
+        "decisive_source_not_cited": 4
+      },
+      "providers": [
+        "Anthropic"
+      ]
+    }
+  },
+  "model_differences": {
+    "qwen/qwen3.5-9b": {
+      "fixed_with_linking": 0,
+      "lost_with_linking": 0
+    },
+    "anthropic/claude-sonnet-4.6": {
+      "fixed_with_linking": 6,
+      "lost_with_linking": 1
+    }
+  },
+  "cost_usd": 0.1707435
+}
