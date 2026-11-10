@@ -2,12 +2,13 @@
 
 import argparse
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from getpass import getpass
 import json
 from math import log
 import os
+from pathlib import Path
 import re
+import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -23,6 +24,7 @@ MODELS = {
 VIEWS = ("archive", "linked")
 LIMIT = 4
 MAX_REQUESTS = 96
+MIN_START_INTERVAL = 3.5
 DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 STREAMS = re.compile(r"evidence stream is ([A-Z0-9-]+)\.")
 TOKEN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.I)
@@ -148,9 +150,9 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request_model(key, model, case, view):
-    provider, reported = MODELS[model]
-    row = {"model": model, "view": view, "episode": case["episode"]}
+def request_model(key, model, case, view, route=None):
+    provider, reported = route or MODELS[model]
+    row = {"model": model, "view": view, "episode": case["episode"], "route": provider}
     content = prompt(case, view)
     if len(content.encode()) > 3600:
         raise ValueError("The development prompt exceeds its byte budget")
@@ -167,7 +169,8 @@ def request_model(key, model, case, view):
         with build_opener(NoRedirect()).open(request, timeout=35) as response:
             result = json.load(response)
     except HTTPError as exc:
-        return {**row, "status": f"http_{exc.code}"}
+        retry = exc.headers.get("Retry-After", "")
+        return {**row, "status": f"http_{exc.code}", **({"retry_after": int(retry)} if retry.isdecimal() else {})}
     except (URLError, TimeoutError, ValueError) as exc:
         return {**row, "status": type(exc).__name__}
     usage = result.get("usage") or {}
@@ -200,35 +203,81 @@ def analyze(cases, rows):
     return results
 
 
-def run_models(cases, key):
+def resume_models(cases, key, previous):
+    """Retain completed slots and pace new or resumed requests."""
     if len(cases) * len(MODELS) * len(VIEWS) != MAX_REQUESTS:
         raise ValueError("The development request budget changed")
     if any(len(prompt(case, view).encode()) > 3600 for case, _, _ in cases for view in VIEWS):
         raise ValueError("At least one development prompt exceeds its byte budget")
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        sentinel = [pool.submit(request_model, key, model, cases[0][0], "archive") for model in MODELS]
-        rows = [future.result() for future in sentinel]
-        active = {row["model"] for row in rows if row["status"] in {"scored", "invalid_output"}}
-        remaining = [pool.submit(request_model, key, model, case, view)
-                     for model in MODELS if model in active for i, (case, _, _) in enumerate(cases)
-                     for view in VIEWS if i or view != "archive"]
-        rows.extend(future.result() for future in remaining)
-    return rows
+    kept = {(row["model"], row["episode"], row["view"]): row for row in previous if row["status"] in {"scored", "invalid_output"}}
+    attempted = []
+    last_start = float("-inf")
+    for model in MODELS:
+        route = MODELS[model]
+        has_response = any(slot[0] == model for slot in kept)
+        if has_response:
+            prior_route = next((row.get("route") for slot, row in kept.items() if slot[0] == model and row.get("route")), None)
+            if prior_route == "primeintellect/bf16":
+                route = (prior_route, "PrimeIntellect")
+        limited = False
+        for case, _, _ in cases:
+            if limited:
+                break
+            for view in VIEWS:
+                slot = (model, case["episode"], view)
+                if slot in kept:
+                    continue
+                time.sleep(max(0, MIN_START_INTERVAL - (time.monotonic() - last_start)))
+                last_start = time.monotonic()
+                row = request_model(key, model, case, view, route)
+                attempted.append(row)
+                if row["status"] == "http_429":
+                    # Change routes only before collecting any response for this model.
+                    if not has_response and model.startswith("qwen/") and route == MODELS[model]:
+                        route = ("primeintellect/bf16", "PrimeIntellect")
+                        delay = MIN_START_INTERVAL
+                    else:
+                        delay = max(35, row.get("retry_after", 0))
+                    if delay > 60:
+                        kept[slot] = row
+                        limited = True
+                        break
+                    print(f"{model}: rate limited, retrying after {delay:g} seconds", file=sys.stderr, flush=True)
+                    time.sleep(delay)
+                    last_start = time.monotonic()
+                    row = request_model(key, model, case, view, route)
+                    attempted.append(row)
+                kept[slot] = row
+                has_response |= row["status"] in {"scored", "invalid_output"}
+                if row["status"] in {"http_401", "http_402", "http_403", "http_429"}:
+                    limited = True
+                    break
+                if len(attempted) % 12 == 0:
+                    print(f"{len(attempted)} paced requests, including retries", file=sys.stderr, flush=True)
+    return list(kept.values()), attempted
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["offline", "models"])
+    parser.add_argument("mode", choices=["offline", "models", "replay"])
+    parser.add_argument("--resume", type=Path, help="Resume missing slots from a previous model run")
+    parser.add_argument("--trace", type=Path, help="Replay a saved model JSONL trace without an API key")
     args = parser.parse_args()
     cases = list(episodes())
     if args.mode == "offline":
         result = {"baselines": offline(cases)}
+    elif args.mode == "replay":
+        if not args.trace:
+            parser.error("replay requires --trace")
+        rows = [json.loads(line) for line in args.trace.read_text().splitlines() if line.strip()]
+        result = {"models": analyze(cases, rows)}
     else:
         key = os.environ.get("OPENROUTER_API_KEY") or getpass("OpenRouter API key: ")
         if not key:
             raise SystemExit("An OpenRouter API key is required")
-        rows = run_models(cases, key)
-        result = {"request_limit": MAX_REQUESTS, "rows": rows, "models": analyze(cases, rows)}
+        previous = json.loads(args.resume.read_text())["rows"] if args.resume else []
+        rows, attempts = resume_models(cases, key, previous)
+        result = {"planned_slots": MAX_REQUESTS, "attempt_count": len(attempts), "rows": rows, "models": analyze(cases, rows)}
     print(json.dumps(result, indent=2))
 
 
