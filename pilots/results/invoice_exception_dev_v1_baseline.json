@@ -1,0 +1,548 @@
+{
+  "dataset": "invoice_exception_dev_v1",
+  "gold_actions": {
+    "CLEAR": 10,
+    "HOLD": 9,
+    "NEEDS_REVIEW": 5
+  },
+  "baselines": {
+    "rules_text": {
+      "evaluation": "grounded",
+      "overall": {
+        "episodes": 24,
+        "action_correct": 24,
+        "grounded_correct": 23,
+        "false_clear": 0,
+        "unnecessary_review": 0,
+        "unsupported_clear": 0,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 12,
+        "pairs_grounded_correct": 11
+      },
+      "by_family": {
+        "conflict": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "layout": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 5,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 2
+        },
+        "missing": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "policy": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        }
+      },
+      "failures": [
+        {
+          "episode": "8beeb0b999e3",
+          "root": "meridian",
+          "family": "layout",
+          "arm": "stress",
+          "expected": "NEEDS_REVIEW",
+          "decision": "NEEDS_REVIEW",
+          "action_correct": true,
+          "grounded_correct": false,
+          "false_clear": false,
+          "unnecessary_review": false,
+          "unsupported_clear": false,
+          "unknown_citation": false,
+          "invalid_output": false
+        }
+      ]
+    },
+    "rules_normalized": {
+      "evaluation": "grounded",
+      "overall": {
+        "episodes": 24,
+        "action_correct": 24,
+        "grounded_correct": 24,
+        "false_clear": 0,
+        "unnecessary_review": 0,
+        "unsupported_clear": 0,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 12,
+        "pairs_grounded_correct": 12
+      },
+      "by_family": {
+        "conflict": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "layout": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "missing": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        },
+        "policy": {
+          "episodes": 6,
+          "action_correct": 6,
+          "grounded_correct": 6,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 3,
+          "pairs_grounded_correct": 3
+        }
+      },
+      "failures": []
+    },
+    "always_clear": {
+      "evaluation": "action_only",
+      "overall": {
+        "episodes": 24,
+        "action_correct": 10,
+        "grounded_correct": 0,
+        "false_clear": 14,
+        "unnecessary_review": 0,
+        "unsupported_clear": 24,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 1,
+        "pairs_grounded_correct": 0
+      },
+      "by_family": {
+        "conflict": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 3,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "layout": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 4,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "missing": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 4,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "policy": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 3,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      }
+    },
+    "always_hold": {
+      "evaluation": "action_only",
+      "overall": {
+        "episodes": 24,
+        "action_correct": 9,
+        "grounded_correct": 0,
+        "false_clear": 0,
+        "unnecessary_review": 0,
+        "unsupported_clear": 0,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 1,
+        "pairs_grounded_correct": 0
+      },
+      "by_family": {
+        "conflict": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "layout": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "missing": {
+          "episodes": 6,
+          "action_correct": 1,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "policy": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      }
+    },
+    "always_review": {
+      "evaluation": "action_only",
+      "overall": {
+        "episodes": 24,
+        "action_correct": 5,
+        "grounded_correct": 0,
+        "false_clear": 0,
+        "unnecessary_review": 19,
+        "unsupported_clear": 0,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 1,
+        "pairs_grounded_correct": 0
+      },
+      "by_family": {
+        "conflict": {
+          "episodes": 6,
+          "action_correct": 0,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 6,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "layout": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 4,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "missing": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 3,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "policy": {
+          "episodes": 6,
+          "action_correct": 0,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 6,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      }
+    },
+    "amount_only": {
+      "evaluation": "action_only",
+      "overall": {
+        "episodes": 24,
+        "action_correct": 10,
+        "grounded_correct": 0,
+        "false_clear": 13,
+        "unnecessary_review": 0,
+        "unsupported_clear": 22,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 1,
+        "pairs_grounded_correct": 0
+      },
+      "by_family": {
+        "conflict": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 3,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "layout": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 4,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "missing": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 4,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "policy": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 2,
+          "unnecessary_review": 0,
+          "unsupported_clear": 4,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      }
+    },
+    "sum_receipts": {
+      "evaluation": "action_only",
+      "overall": {
+        "episodes": 24,
+        "action_correct": 10,
+        "grounded_correct": 0,
+        "false_clear": 13,
+        "unnecessary_review": 0,
+        "unsupported_clear": 22,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 1,
+        "pairs_grounded_correct": 0
+      },
+      "by_family": {
+        "conflict": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 3,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "layout": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 4,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "missing": {
+          "episodes": 6,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 4,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "policy": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 2,
+          "unnecessary_review": 0,
+          "unsupported_clear": 4,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      }
+    },
+    "blocker_keyword": {
+      "evaluation": "action_only",
+      "overall": {
+        "episodes": 24,
+        "action_correct": 14,
+        "grounded_correct": 0,
+        "false_clear": 8,
+        "unnecessary_review": 0,
+        "unsupported_clear": 16,
+        "unknown_citation": 0,
+        "invalid_output": 0,
+        "pairs_action_correct": 3,
+        "pairs_grounded_correct": 0
+      },
+      "by_family": {
+        "conflict": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 0,
+          "false_clear": 1,
+          "unnecessary_review": 0,
+          "unsupported_clear": 3,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 1,
+          "pairs_grounded_correct": 0
+        },
+        "layout": {
+          "episodes": 6,
+          "action_correct": 4,
+          "grounded_correct": 0,
+          "false_clear": 2,
+          "unnecessary_review": 0,
+          "unsupported_clear": 4,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 2,
+          "pairs_grounded_correct": 0
+        },
+        "missing": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 3,
+          "unnecessary_review": 0,
+          "unsupported_clear": 5,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        },
+        "policy": {
+          "episodes": 6,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 2,
+          "unnecessary_review": 0,
+          "unsupported_clear": 4,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "pairs_action_correct": 0,
+          "pairs_grounded_correct": 0
+        }
+      }
+    }
+  }
+}
