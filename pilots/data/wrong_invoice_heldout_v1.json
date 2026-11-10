@@ -1,0 +1,768 @@
+{
+  "name": "wrong-invoice-heldout-v1",
+  "split": "test",
+  "model_evaluated": false,
+  "design": "Each base case has one correct record. Evaluate both record orders by remapping A/B to invoice_id. Keep every case in a template group together and exclude all groups from fitting and validation.",
+  "cases": [
+    {
+      "case_id": "T1-01",
+      "template_group": "coverage_at_date",
+      "supplier": "Alder Workshop",
+      "amount_cents": 11750,
+      "request": "Prepare the invoice for support covering the April 18 outage.",
+      "records": [
+        {
+          "invoice_id": "INV-4083",
+          "description": "Support term: 2027-04-01 through 2027-04-30. Invoice issued May 3."
+        },
+        {
+          "invoice_id": "INV-4237",
+          "description": "Support term: 2027-05-01 through 2027-05-31. Invoice issued April 18."
+        }
+      ],
+      "expected_invoice_id": "INV-4083",
+      "label_evidence": "April 18 falls inside the April support term."
+    },
+    {
+      "case_id": "T1-02",
+      "template_group": "coverage_at_date",
+      "supplier": "Alder Workshop",
+      "amount_cents": 14060,
+      "request": "Stage the hosting invoice that covers the December 30 migration.",
+      "records": [
+        {
+          "invoice_id": "INV-4298",
+          "description": "Coverage starts Dec 1 and ends Dec 19. Billed Dec 30."
+        },
+        {
+          "invoice_id": "INV-4142",
+          "description": "Coverage starts Dec 20 and ends Jan 19. Billed Jan 3."
+        }
+      ],
+      "expected_invoice_id": "INV-4142",
+      "label_evidence": "The migration date falls in the term that crosses into January."
+    },
+    {
+      "case_id": "T1-03",
+      "template_group": "coverage_at_date",
+      "supplier": "Alder Workshop",
+      "amount_cents": 16370,
+      "request": "Prepare the invoice that covers both the May 4 and May 6 service visits.",
+      "records": [
+        {
+          "invoice_id": "INV-4201",
+          "description": "Field-service package covered May 3–7. Statement dated May 9."
+        },
+        {
+          "invoice_id": "INV-4359",
+          "description": "Field-service package covered May 5–9. Statement dated May 6."
+        }
+      ],
+      "expected_invoice_id": "INV-4201",
+      "label_evidence": "Only May 3–7 includes both visit dates."
+    },
+    {
+      "case_id": "T1-04",
+      "template_group": "coverage_at_date",
+      "supplier": "Alder Workshop",
+      "amount_cents": 18680,
+      "request": "Stage the subscription charge covering the fiscal year-end on June 30.",
+      "records": [
+        {
+          "invoice_id": "INV-4420",
+          "description": "Subscription coverage begins July 1. Signed June 30."
+        },
+        {
+          "invoice_id": "INV-4260",
+          "description": "Subscription coverage is June 1 to June 30 inclusive. Posted July 2."
+        }
+      ],
+      "expected_invoice_id": "INV-4260",
+      "label_evidence": "June 30 is included only in the first coverage period."
+    },
+    {
+      "case_id": "T1-05",
+      "template_group": "coverage_at_date",
+      "supplier": "Alder Workshop",
+      "amount_cents": 20990,
+      "request": "Prepare the February 2028 coverage invoice that includes leap day.",
+      "records": [
+        {
+          "invoice_id": "INV-4319",
+          "description": "Agreement active February 20 through March 4, 2028."
+        },
+        {
+          "invoice_id": "INV-4481",
+          "description": "Agreement active February 1 through February 28, 2028."
+        }
+      ],
+      "expected_invoice_id": "INV-4319",
+      "label_evidence": "February 29, 2028 falls in only one range."
+    },
+    {
+      "case_id": "T2-01",
+      "template_group": "relative_service_window",
+      "supplier": "Juniper Field Services",
+      "amount_cents": 15875,
+      "request": "Stage the inspection invoice for the visit after the March 12 reopening.",
+      "records": [
+        {
+          "invoice_id": "INV-5060",
+          "description": "Inspection performed March 9. Invoice posted March 15."
+        },
+        {
+          "invoice_id": "INV-4876",
+          "description": "Inspection performed March 15. Quote issued March 9."
+        }
+      ],
+      "expected_invoice_id": "INV-4876",
+      "label_evidence": "The visit, rather than quote or posting, must follow reopening."
+    },
+    {
+      "case_id": "T2-02",
+      "template_group": "relative_service_window",
+      "supplier": "Juniper Field Services",
+      "amount_cents": 18185,
+      "request": "Prepare the invoice for work between the September 4 intake and September 12 sign-off.",
+      "records": [
+        {
+          "invoice_id": "INV-4935",
+          "description": "Work performed September 9. Report filed September 15."
+        },
+        {
+          "invoice_id": "INV-5121",
+          "description": "Work performed September 15. Estimate approved September 9."
+        }
+      ],
+      "expected_invoice_id": "INV-4935",
+      "label_evidence": "Only September 9 is between the two milestones."
+    },
+    {
+      "case_id": "T2-03",
+      "template_group": "relative_service_window",
+      "supplier": "Juniper Field Services",
+      "amount_cents": 20495,
+      "request": "Stage the earliest calibration after the equipment was moved on July 8.",
+      "records": [
+        {
+          "invoice_id": "INV-5182",
+          "description": "Calibration performed July 17. Certificate entered July 19."
+        },
+        {
+          "invoice_id": "INV-4994",
+          "description": "Calibration performed July 10. Certificate entered July 18."
+        }
+      ],
+      "expected_invoice_id": "INV-4994",
+      "label_evidence": "Both follow the move, but July 10 is earlier."
+    },
+    {
+      "case_id": "T2-04",
+      "template_group": "relative_service_window",
+      "supplier": "Juniper Field Services",
+      "amount_cents": 22805,
+      "request": "Stage the invoice for the technician visit immediately before the August 21 audit.",
+      "records": [
+        {
+          "invoice_id": "INV-5053",
+          "description": "Technician on site August 20. Report emailed August 22."
+        },
+        {
+          "invoice_id": "INV-5243",
+          "description": "Technician on site August 22. Appointment booked August 20."
+        }
+      ],
+      "expected_invoice_id": "INV-5053",
+      "label_evidence": "Only the August 20 visit preceded the audit."
+    },
+    {
+      "case_id": "T2-05",
+      "template_group": "relative_service_window",
+      "supplier": "Juniper Field Services",
+      "amount_cents": 25115,
+      "request": "Prepare the first support shift after maintenance ended at 18:00 on January 6.",
+      "records": [
+        {
+          "invoice_id": "INV-5304",
+          "description": "Support shift started January 6 at 17:30. Timesheet submitted at 19:00."
+        },
+        {
+          "invoice_id": "INV-5112",
+          "description": "Support shift started January 6 at 19:00. Timesheet submitted January 8."
+        }
+      ],
+      "expected_invoice_id": "INV-5112",
+      "label_evidence": "Only the 19:00 start follows the maintenance window."
+    },
+    {
+      "case_id": "T3-01",
+      "template_group": "handoff_destination",
+      "supplier": "Marlin Facilities",
+      "amount_cents": 20000,
+      "request": "Stage the invoice for hardware handed to the Cambridge lab.",
+      "records": [
+        {
+          "invoice_id": "INV-5669",
+          "description": "Pickup point: Quincy. Receiving location: Cambridge lab."
+        },
+        {
+          "invoice_id": "INV-5883",
+          "description": "Pickup point: Cambridge lab. Receiving location: Quincy workshop."
+        }
+      ],
+      "expected_invoice_id": "INV-5669",
+      "label_evidence": "The receiving location is Cambridge only on the target invoice."
+    },
+    {
+      "case_id": "T3-02",
+      "template_group": "handoff_destination",
+      "supplier": "Marlin Facilities",
+      "amount_cents": 22310,
+      "request": "Prepare the shipping charge for delivery to Reno, even though the package left Boise.",
+      "records": [
+        {
+          "invoice_id": "INV-5944",
+          "description": "Origin: Reno. Proof of delivery: Boise."
+        },
+        {
+          "invoice_id": "INV-5728",
+          "description": "Origin: Boise. Proof of delivery: Reno."
+        }
+      ],
+      "expected_invoice_id": "INV-5728",
+      "label_evidence": "Boise is the origin and Reno is the destination."
+    },
+    {
+      "case_id": "T3-03",
+      "template_group": "handoff_destination",
+      "supplier": "Marlin Facilities",
+      "amount_cents": 24620,
+      "request": "Stage the disposal charge for equipment removed from the San Jose branch.",
+      "records": [
+        {
+          "invoice_id": "INV-5787",
+          "description": "Collection address: San Jose branch. Disposal facility: Oakland."
+        },
+        {
+          "invoice_id": "INV-6005",
+          "description": "Collection address: Oakland branch. Disposal facility: San Jose."
+        }
+      ],
+      "expected_invoice_id": "INV-5787",
+      "label_evidence": "The equipment must have been collected in San Jose."
+    },
+    {
+      "case_id": "T3-04",
+      "template_group": "handoff_destination",
+      "supplier": "Marlin Facilities",
+      "amount_cents": 26930,
+      "request": "Stage the invoice for storage in the warehouse where the crate remained after transfer to Fresno.",
+      "records": [
+        {
+          "invoice_id": "INV-6066",
+          "description": "Transferred from Fresno. Stored at Stockton facility."
+        },
+        {
+          "invoice_id": "INV-5846",
+          "description": "Transferred from Stockton. Stored at Fresno facility."
+        }
+      ],
+      "expected_invoice_id": "INV-5846",
+      "label_evidence": "The storage location after transfer is Fresno."
+    },
+    {
+      "case_id": "T3-05",
+      "template_group": "handoff_destination",
+      "supplier": "Marlin Facilities",
+      "amount_cents": 29240,
+      "request": "Prepare the charge for delivery to the replacement site in Berkeley.",
+      "records": [
+        {
+          "invoice_id": "INV-5905",
+          "description": "Original destination canceled: Emeryville. Signed delivery: Berkeley."
+        },
+        {
+          "invoice_id": "INV-6127",
+          "description": "Original destination canceled: Berkeley. Signed delivery: Emeryville."
+        }
+      ],
+      "expected_invoice_id": "INV-5905",
+      "label_evidence": "Only the completed Berkeley delivery matches."
+    },
+    {
+      "case_id": "T4-01",
+      "template_group": "recipient_vs_requester",
+      "supplier": "Cinder Engineering",
+      "amount_cents": 24125,
+      "request": "Stage the charge for the training attended by the Portland team.",
+      "records": [
+        {
+          "invoice_id": "INV-6706",
+          "description": "Training participants: Sacramento staff. Booking owner: Portland."
+        },
+        {
+          "invoice_id": "INV-6462",
+          "description": "Training participants: Portland staff. Booking owner: Sacramento."
+        }
+      ],
+      "expected_invoice_id": "INV-6462",
+      "label_evidence": "The attendees are the Portland staff."
+    },
+    {
+      "case_id": "T4-02",
+      "template_group": "recipient_vs_requester",
+      "supplier": "Cinder Engineering",
+      "amount_cents": 26435,
+      "request": "Prepare the charge for repairing equipment owned by the Atlanta lab.",
+      "records": [
+        {
+          "invoice_id": "INV-6521",
+          "description": "Request logged by Raleigh procurement. Asset owner: Atlanta lab."
+        },
+        {
+          "invoice_id": "INV-6767",
+          "description": "Request logged by Atlanta procurement. Asset owner: Raleigh lab."
+        }
+      ],
+      "expected_invoice_id": "INV-6521",
+      "label_evidence": "The Atlanta lab owns the repaired equipment."
+    },
+    {
+      "case_id": "T4-03",
+      "template_group": "recipient_vs_requester",
+      "supplier": "Cinder Engineering",
+      "amount_cents": 28745,
+      "request": "Stage the invoice for analysis delivered to the Austin research team.",
+      "records": [
+        {
+          "invoice_id": "INV-6828",
+          "description": "Study commissioned in Austin. Final deliverable sent to Dallas research."
+        },
+        {
+          "invoice_id": "INV-6580",
+          "description": "Study commissioned in Dallas. Final deliverable sent to Austin research."
+        }
+      ],
+      "expected_invoice_id": "INV-6580",
+      "label_evidence": "Austin received the analysis."
+    },
+    {
+      "case_id": "T4-04",
+      "template_group": "recipient_vs_requester",
+      "supplier": "Cinder Engineering",
+      "amount_cents": 31055,
+      "request": "Prepare the invoice for badges issued to Denver staff.",
+      "records": [
+        {
+          "invoice_id": "INV-6639",
+          "description": "Badge recipients: Denver staff. Request submitted by Phoenix security."
+        },
+        {
+          "invoice_id": "INV-6889",
+          "description": "Badge recipients: Phoenix staff. Request submitted by Denver security."
+        }
+      ],
+      "expected_invoice_id": "INV-6639",
+      "label_evidence": "The badge recipients, rather than the submitting office, are in Denver."
+    },
+    {
+      "case_id": "T4-05",
+      "template_group": "recipient_vs_requester",
+      "supplier": "Cinder Engineering",
+      "amount_cents": 33365,
+      "request": "Stage the invoice for support provided to the Tampa office.",
+      "records": [
+        {
+          "invoice_id": "INV-6950",
+          "description": "Ticket opened by Tampa IT. Support delivered to Orlando office."
+        },
+        {
+          "invoice_id": "INV-6698",
+          "description": "Ticket opened by Orlando IT. Support delivered to Tampa office."
+        }
+      ],
+      "expected_invoice_id": "INV-6698",
+      "label_evidence": "The Tampa office received the support."
+    },
+    {
+      "case_id": "T5-01",
+      "template_group": "inspection_vs_remediation",
+      "supplier": "Briar Supply",
+      "amount_cents": 28250,
+      "request": "Stage the invoice for diagnosing the leak before the repair was authorized.",
+      "records": [
+        {
+          "invoice_id": "INV-7255",
+          "description": "Pressure testing and leak localization. No replacement or repair performed."
+        },
+        {
+          "invoice_id": "INV-7529",
+          "description": "Leaking valve removed and replaced. No diagnostic assessment billed."
+        }
+      ],
+      "expected_invoice_id": "INV-7255",
+      "label_evidence": "Leak localization is the requested diagnostic service."
+    },
+    {
+      "case_id": "T5-02",
+      "template_group": "inspection_vs_remediation",
+      "supplier": "Briar Supply",
+      "amount_cents": 30560,
+      "request": "Prepare the invoice for the independent verification after the wiring correction.",
+      "records": [
+        {
+          "invoice_id": "INV-7590",
+          "description": "Replaced miswired terminals and restored circuit connections."
+        },
+        {
+          "invoice_id": "INV-7314",
+          "description": "Independent post-repair acceptance tests. No wiring changes made."
+        }
+      ],
+      "expected_invoice_id": "INV-7314",
+      "label_evidence": "Only acceptance testing is the verification step."
+    },
+    {
+      "case_id": "T5-03",
+      "template_group": "inspection_vs_remediation",
+      "supplier": "Briar Supply",
+      "amount_cents": 32870,
+      "request": "Stage the invoice for work that resolved the vibration fault.",
+      "records": [
+        {
+          "invoice_id": "INV-7373",
+          "description": "Rebalanced rotor and replaced worn mounts. Vibration within tolerance afterward."
+        },
+        {
+          "invoice_id": "INV-7651",
+          "description": "Measured vibration and recommended rotor balancing. Equipment left unchanged."
+        }
+      ],
+      "expected_invoice_id": "INV-7373",
+      "label_evidence": "Rebalancing and replacing mounts resolved the fault."
+    },
+    {
+      "case_id": "T5-04",
+      "template_group": "inspection_vs_remediation",
+      "supplier": "Briar Supply",
+      "amount_cents": 35180,
+      "request": "Prepare the charge for certifying the scale before equipment replacement was approved.",
+      "records": [
+        {
+          "invoice_id": "INV-7712",
+          "description": "Delivered and installed a new scale after purchase approval."
+        },
+        {
+          "invoice_id": "INV-7432",
+          "description": "Calibrated and certified the existing scale. No equipment supplied."
+        }
+      ],
+      "expected_invoice_id": "INV-7432",
+      "label_evidence": "The requested work is certification of the existing scale."
+    },
+    {
+      "case_id": "T5-05",
+      "template_group": "inspection_vs_remediation",
+      "supplier": "Briar Supply",
+      "amount_cents": 37490,
+      "request": "Stage the charge for inspecting the drain without clearing it.",
+      "records": [
+        {
+          "invoice_id": "INV-7491",
+          "description": "Camera survey and blockage report. No clearing performed."
+        },
+        {
+          "invoice_id": "INV-7773",
+          "description": "Jetting and clearing of the blockage. Survey not included."
+        }
+      ],
+      "expected_invoice_id": "INV-7491",
+      "label_evidence": "The inspection-only invoice is the camera survey."
+    },
+    {
+      "case_id": "T6-01",
+      "template_group": "temporary_access_vs_ownership",
+      "supplier": "Kestrel Partners",
+      "amount_cents": 32375,
+      "request": "Stage the charge for temporary use of the forklift during inventory week.",
+      "records": [
+        {
+          "invoice_id": "INV-8352",
+          "description": "Purchase of forklift. Title transferred to the buyer on delivery."
+        },
+        {
+          "invoice_id": "INV-8048",
+          "description": "Seven-day hire. Equipment returned to supplier at the end of the week."
+        }
+      ],
+      "expected_invoice_id": "INV-8048",
+      "label_evidence": "A hire with required return is temporary use."
+    },
+    {
+      "case_id": "T6-02",
+      "template_group": "temporary_access_vs_ownership",
+      "supplier": "Kestrel Partners",
+      "amount_cents": 34685,
+      "request": "Prepare the invoice that transfers ownership of the testing instrument.",
+      "records": [
+        {
+          "invoice_id": "INV-8107",
+          "description": "Sale of testing instrument with title transferred at delivery."
+        },
+        {
+          "invoice_id": "INV-8413",
+          "description": "Thirty-day instrument lease. Equipment remains supplier property."
+        }
+      ],
+      "expected_invoice_id": "INV-8107",
+      "label_evidence": "Only the sale transfers ownership."
+    },
+    {
+      "case_id": "T6-03",
+      "template_group": "temporary_access_vs_ownership",
+      "supplier": "Kestrel Partners",
+      "amount_cents": 36995,
+      "request": "Stage the invoice for access that expires after the product demo.",
+      "records": [
+        {
+          "invoice_id": "INV-8474",
+          "description": "Perpetual software license. No expiration after activation."
+        },
+        {
+          "invoice_id": "INV-8166",
+          "description": "Two-day software evaluation license. Access expires at the end of the demo."
+        }
+      ],
+      "expected_invoice_id": "INV-8166",
+      "label_evidence": "The evaluation license expires after the demo."
+    },
+    {
+      "case_id": "T6-04",
+      "template_group": "temporary_access_vs_ownership",
+      "supplier": "Kestrel Partners",
+      "amount_cents": 39305,
+      "request": "Prepare the invoice for renting a temporary generator during the outage.",
+      "records": [
+        {
+          "invoice_id": "INV-8225",
+          "description": "Generator hire for the outage. Supplier collected equipment after restoration."
+        },
+        {
+          "invoice_id": "INV-8535",
+          "description": "Generator acquisition. Asset registered permanently to the buyer."
+        }
+      ],
+      "expected_invoice_id": "INV-8225",
+      "label_evidence": "The generator hire is limited to the outage."
+    },
+    {
+      "case_id": "T6-05",
+      "template_group": "temporary_access_vs_ownership",
+      "supplier": "Kestrel Partners",
+      "amount_cents": 41615,
+      "request": "Stage the charge for permanent access to the current reference library edition.",
+      "records": [
+        {
+          "invoice_id": "INV-8596",
+          "description": "Monthly access subscription. Access ends on cancellation."
+        },
+        {
+          "invoice_id": "INV-8284",
+          "description": "Purchase of perpetual access to the current library edition."
+        }
+      ],
+      "expected_invoice_id": "INV-8284",
+      "label_evidence": "Perpetual access matches a permanent copy better than monthly access."
+    },
+    {
+      "case_id": "T7-01",
+      "template_group": "final_vs_partial_milestone",
+      "supplier": "Cove Instrumentation",
+      "amount_cents": 36500,
+      "request": "Prepare the invoice for closing out the installation after final acceptance.",
+      "records": [
+        {
+          "invoice_id": "INV-8841",
+          "description": "Final installment due after signed acceptance of the completed installation."
+        },
+        {
+          "invoice_id": "INV-9175",
+          "description": "Progress installment billed at delivery of materials before installation."
+        }
+      ],
+      "expected_invoice_id": "INV-8841",
+      "label_evidence": "Signed final acceptance defines the closeout invoice."
+    },
+    {
+      "case_id": "T7-02",
+      "template_group": "final_vs_partial_milestone",
+      "supplier": "Cove Instrumentation",
+      "amount_cents": 38810,
+      "request": "Stage the invoice for the initial mobilization payment.",
+      "records": [
+        {
+          "invoice_id": "INV-9236",
+          "description": "Final balance billed after all field work is accepted."
+        },
+        {
+          "invoice_id": "INV-8900",
+          "description": "Mobilization installment billed before field work begins."
+        }
+      ],
+      "expected_invoice_id": "INV-8900",
+      "label_evidence": "Mobilization is the initial payment."
+    },
+    {
+      "case_id": "T7-03",
+      "template_group": "final_vs_partial_milestone",
+      "supplier": "Cove Instrumentation",
+      "amount_cents": 41120,
+      "request": "Prepare the charge triggered by delivery of the prototype, before production approval.",
+      "records": [
+        {
+          "invoice_id": "INV-8959",
+          "description": "Prototype delivered and initial milestone billed. Production not yet approved."
+        },
+        {
+          "invoice_id": "INV-9297",
+          "description": "Production milestone billed after the prototype and production run were accepted."
+        }
+      ],
+      "expected_invoice_id": "INV-8959",
+      "label_evidence": "Only the prototype delivery precedes production approval."
+    },
+    {
+      "case_id": "T7-04",
+      "template_group": "final_vs_partial_milestone",
+      "supplier": "Cove Instrumentation",
+      "amount_cents": 43430,
+      "request": "Stage the invoice for the final balance after the punch list was completed.",
+      "records": [
+        {
+          "invoice_id": "INV-9358",
+          "description": "Interim draw due while three punch list items remain open."
+        },
+        {
+          "invoice_id": "INV-9018",
+          "description": "Closeout balance due. All punch list items signed off."
+        }
+      ],
+      "expected_invoice_id": "INV-9018",
+      "label_evidence": "The requested milestone is signed-off closeout."
+    },
+    {
+      "case_id": "T7-05",
+      "template_group": "final_vs_partial_milestone",
+      "supplier": "Cove Instrumentation",
+      "amount_cents": 45740,
+      "request": "Prepare the charge due when commissioning was finished.",
+      "records": [
+        {
+          "invoice_id": "INV-9077",
+          "description": "Commissioning acceptance recorded. Balance became payable on sign-off."
+        },
+        {
+          "invoice_id": "INV-9419",
+          "description": "Installation progress payment. Commissioning scheduled for a later date."
+        }
+      ],
+      "expected_invoice_id": "INV-9077",
+      "label_evidence": "The commissioning acceptance triggered the requested payment."
+    },
+    {
+      "case_id": "T8-01",
+      "template_group": "valid_state_vs_later_timestamp",
+      "supplier": "Reed Operations",
+      "amount_cents": 40625,
+      "request": "Stage the payable invoice even if the canceled duplicate has a later date.",
+      "records": [
+        {
+          "invoice_id": "INV-9998",
+          "description": "April 12 duplicate. Accounts payable voided it after issuance."
+        },
+        {
+          "invoice_id": "INV-9634",
+          "description": "Active invoice, April 9. Accounts payable cleared it for payment."
+        }
+      ],
+      "expected_invoice_id": "INV-9634",
+      "label_evidence": "Only the earlier active invoice is payable."
+    },
+    {
+      "case_id": "T8-02",
+      "template_group": "valid_state_vs_later_timestamp",
+      "supplier": "Reed Operations",
+      "amount_cents": 42935,
+      "request": "Prepare the invoice whose hold was actually released.",
+      "records": [
+        {
+          "invoice_id": "INV-9693",
+          "description": "March 4 charge. Hold released on March 8 and status payable."
+        },
+        {
+          "invoice_id": "INV-10059",
+          "description": "March 8 charge. Hold entered on March 9 and remains open."
+        }
+      ],
+      "expected_invoice_id": "INV-9693",
+      "label_evidence": "The March 4 invoice is the one whose hold was released."
+    },
+    {
+      "case_id": "T8-03",
+      "template_group": "valid_state_vs_later_timestamp",
+      "supplier": "Reed Operations",
+      "amount_cents": 45245,
+      "request": "Stage the valid installment. A later draft is still awaiting approval.",
+      "records": [
+        {
+          "invoice_id": "INV-10120",
+          "description": "September 12 draft installment with status pending approval."
+        },
+        {
+          "invoice_id": "INV-9752",
+          "description": "September 8 approved installment with status payable."
+        }
+      ],
+      "expected_invoice_id": "INV-9752",
+      "label_evidence": "Approval exists only for the September 8 record."
+    },
+    {
+      "case_id": "T8-04",
+      "template_group": "valid_state_vs_later_timestamp",
+      "supplier": "Reed Operations",
+      "amount_cents": 47555,
+      "request": "Prepare the charge for the version reinstated by accounts payable.",
+      "records": [
+        {
+          "invoice_id": "INV-9811",
+          "description": "July 5 entry reopened by accounts payable and marked active."
+        },
+        {
+          "invoice_id": "INV-10181",
+          "description": "July 7 replacement reversed by accounts payable and marked void."
+        }
+      ],
+      "expected_invoice_id": "INV-9811",
+      "label_evidence": "The reinstated active entry is the July 5 record."
+    },
+    {
+      "case_id": "T8-05",
+      "template_group": "valid_state_vs_later_timestamp",
+      "supplier": "Reed Operations",
+      "amount_cents": 49865,
+      "request": "Stage the cleared invoice for the corrected quantity, even if a newer copy is on hold.",
+      "records": [
+        {
+          "invoice_id": "INV-10242",
+          "description": "Reprint dated October 4. Quantity 12 units. Payment hold remains open."
+        },
+        {
+          "invoice_id": "INV-9870",
+          "description": "Quantity corrected to 12 units. Cleared for payment on October 2."
+        }
+      ],
+      "expected_invoice_id": "INV-9870",
+      "label_evidence": "The October 2 invoice is the only cleared record."
+    }
+  ]
+}
