@@ -39,11 +39,26 @@ PAIRS = [
 ]
 
 
-def run():
+def load_pilot_model():
     model_path = snapshot_download(
         MODEL, revision=REVISION, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.jinja"]
     )
-    model, tokenizer = load(model_path)
+    return load(model_path)
+
+
+def invoice_prefix(tokenizer, request, records):
+    user_text = f"{PROMPT}Request: {request}\nInvoice A: {records[0]}\nInvoice B: {records[1]}\n"
+    prefix = tokenizer.apply_chat_template(
+        [{"role": "user", "content": user_text}], tokenize=False,
+        add_generation_prompt=True, enable_thinking=False,
+    )
+    if not prefix.endswith(NO_THINK_PREFIX):
+        prefix += NO_THINK_PREFIX
+    return prefix
+
+
+def run():
+    model, tokenizer = load_pilot_model()
     choices = [tokenizer.encode(key, add_special_tokens=False) for key in "AB"]
     if any(len(tokens) != 1 for tokens in choices):
         raise ValueError(f"Expected A and B to each be one token: {choices}")
@@ -52,13 +67,7 @@ def run():
 
     for number, (family, request, target, distractor) in enumerate(PAIRS, 1):
         for expected, records in [("A", (target, distractor)), ("B", (distractor, target))]:
-            user_text = f"{PROMPT}Request: {request}\nInvoice A: {records[0]}\nInvoice B: {records[1]}\n"
-            prefix = tokenizer.apply_chat_template(
-                [{"role": "user", "content": user_text}], tokenize=False,
-                add_generation_prompt=True, enable_thinking=False,
-            )
-            if not prefix.endswith(NO_THINK_PREFIX):
-                prefix += NO_THINK_PREFIX
+            prefix = invoice_prefix(tokenizer, request, records)
             raw = generate(model, tokenizer, prompt=prefix, max_tokens=24).strip()
             match = re.fullmatch(r"([AB])[.)]?", raw)
             tokens = tokenizer.encode(prefix, add_special_tokens=False)
