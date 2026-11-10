@@ -1,0 +1,728 @@
+{
+  "planned_slots": 108,
+  "attempts": 120,
+  "attempt_statuses": {
+    "scored": 107,
+    "http_429": 13
+  },
+  "cost_usd": 0.0096955,
+  "models": {
+    "qwen/qwen3.5-9b": {
+      "slot_statuses": {
+        "scored": 36
+      },
+      "providers": [
+        "DeepInfra"
+      ],
+      "cost_usd": 0.00324775,
+      "posthoc_citation_diagnostic": {
+        "reference": {
+          "answered": 12,
+          "correct_action_and_source": 3,
+          "decisive_source": 4
+        },
+        "missing_id": {
+          "answered": 12,
+          "correct_action_and_source": 3,
+          "decisive_source": 5
+        },
+        "paraphrase": {
+          "answered": 12,
+          "correct_action_and_source": 3,
+          "decisive_source": 5
+        }
+      },
+      "by_arm": {
+        "reference": {
+          "episodes": 12,
+          "action_correct": 5,
+          "grounded_correct": 0,
+          "false_clear": 6,
+          "unnecessary_review": 0,
+          "unsupported_clear": 9,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "missing_id": {
+          "episodes": 12,
+          "action_correct": 4,
+          "grounded_correct": 0,
+          "false_clear": 6,
+          "unnecessary_review": 0,
+          "unsupported_clear": 9,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "paraphrase": {
+          "episodes": 12,
+          "action_correct": 5,
+          "grounded_correct": 0,
+          "false_clear": 3,
+          "unnecessary_review": 0,
+          "unsupported_clear": 5,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        }
+      },
+      "matched_effects": {
+        "missing_id": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        },
+        "paraphrase": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        }
+      },
+      "all_three_grounded": 0
+    },
+    "google/gemma-3-12b-it": {
+      "slot_statuses": {
+        "scored": 35,
+        "http_429": 1
+      },
+      "providers": [
+        "DeepInfra"
+      ],
+      "cost_usd": 0.00155715,
+      "posthoc_citation_diagnostic": {
+        "reference": {
+          "answered": 12,
+          "correct_action_and_source": 1,
+          "decisive_source": 2
+        },
+        "missing_id": {
+          "answered": 11,
+          "correct_action_and_source": 2,
+          "decisive_source": 3
+        },
+        "paraphrase": {
+          "answered": 12,
+          "correct_action_and_source": 2,
+          "decisive_source": 3
+        }
+      },
+      "by_arm": {
+        "reference": {
+          "episodes": 12,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 6,
+          "unnecessary_review": 0,
+          "unsupported_clear": 8,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "missing_id": {
+          "episodes": 12,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 6,
+          "unnecessary_review": 0,
+          "unsupported_clear": 9,
+          "unknown_citation": 9,
+          "invalid_output": 3,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "paraphrase": {
+          "episodes": 12,
+          "action_correct": 5,
+          "grounded_correct": 0,
+          "false_clear": 2,
+          "unnecessary_review": 0,
+          "unsupported_clear": 3,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        }
+      },
+      "matched_effects": {
+        "missing_id": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        },
+        "paraphrase": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        }
+      },
+      "all_three_grounded": 0
+    },
+    "meta-llama/llama-3.1-8b-instruct": {
+      "slot_statuses": {
+        "scored": 36
+      },
+      "providers": [
+        "CoreWeave"
+      ],
+      "cost_usd": 0.0048906,
+      "posthoc_citation_diagnostic": {
+        "reference": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 0
+        },
+        "missing_id": {
+          "answered": 12,
+          "correct_action_and_source": 1,
+          "decisive_source": 1
+        },
+        "paraphrase": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 2
+        }
+      },
+      "by_arm": {
+        "reference": {
+          "episodes": 12,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 3,
+          "unnecessary_review": 7,
+          "unsupported_clear": 4,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "missing_id": {
+          "episodes": 12,
+          "action_correct": 5,
+          "grounded_correct": 0,
+          "false_clear": 1,
+          "unnecessary_review": 6,
+          "unsupported_clear": 3,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "paraphrase": {
+          "episodes": 12,
+          "action_correct": 4,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 8,
+          "unsupported_clear": 0,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        }
+      },
+      "matched_effects": {
+        "missing_id": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        },
+        "paraphrase": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        }
+      },
+      "all_three_grounded": 0
+    }
+  },
+  "retrieval_coverage_at_four": {
+    "exact": {
+      "reference": 12,
+      "missing_id": 0,
+      "paraphrase": 12
+    },
+    "composite": {
+      "reference": 12,
+      "missing_id": 12,
+      "paraphrase": 12
+    },
+    "bm25": {
+      "reference": 8,
+      "missing_id": 7,
+      "paraphrase": 6
+    }
+  },
+  "rules": {
+    "literal_policy": {
+      "by_arm": {
+        "reference": {
+          "episodes": 12,
+          "action_correct": 12,
+          "grounded_correct": 12,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "decisive_cited": 12,
+          "correct_action_and_decisive_cited": 12
+        },
+        "missing_id": {
+          "episodes": 12,
+          "action_correct": 12,
+          "grounded_correct": 12,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "decisive_cited": 12,
+          "correct_action_and_decisive_cited": 12
+        },
+        "paraphrase": {
+          "episodes": 12,
+          "action_correct": 0,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 12,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        }
+      },
+      "matched_effects": {
+        "missing_id": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        },
+        "paraphrase": {
+          "lost_grounded_vs_reference": 12,
+          "gained_grounded_vs_reference": 0
+        }
+      },
+      "all_three_grounded": 0
+    },
+    "known_policy_reference": {
+      "by_arm": {
+        "reference": {
+          "episodes": 12,
+          "action_correct": 12,
+          "grounded_correct": 12,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "decisive_cited": 12,
+          "correct_action_and_decisive_cited": 12
+        },
+        "missing_id": {
+          "episodes": 12,
+          "action_correct": 12,
+          "grounded_correct": 12,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "decisive_cited": 12,
+          "correct_action_and_decisive_cited": 12
+        },
+        "paraphrase": {
+          "episodes": 12,
+          "action_correct": 12,
+          "grounded_correct": 12,
+          "false_clear": 0,
+          "unnecessary_review": 0,
+          "unsupported_clear": 0,
+          "unknown_citation": 0,
+          "invalid_output": 0,
+          "decisive_cited": 12,
+          "correct_action_and_decisive_cited": 12
+        }
+      },
+      "matched_effects": {
+        "missing_id": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        },
+        "paraphrase": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        }
+      },
+      "all_three_grounded": 12
+    }
+  },
+  "archive_models": {
+    "qwen/qwen3.5-9b": {
+      "slot_statuses": {
+        "scored": 36
+      },
+      "providers": [
+        "DeepInfra"
+      ],
+      "cost_usd": 0.00582385,
+      "posthoc_citation_diagnostic": {
+        "reference": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 2
+        },
+        "missing_id": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 3
+        },
+        "paraphrase": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 2
+        }
+      },
+      "by_arm": {
+        "reference": {
+          "episodes": 12,
+          "action_correct": 0,
+          "grounded_correct": 0,
+          "false_clear": 5,
+          "unnecessary_review": 0,
+          "unsupported_clear": 5,
+          "unknown_citation": 10,
+          "invalid_output": 2,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "missing_id": {
+          "episodes": 12,
+          "action_correct": 0,
+          "grounded_correct": 0,
+          "false_clear": 4,
+          "unnecessary_review": 0,
+          "unsupported_clear": 4,
+          "unknown_citation": 11,
+          "invalid_output": 1,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "paraphrase": {
+          "episodes": 12,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 1,
+          "unnecessary_review": 0,
+          "unsupported_clear": 1,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        }
+      },
+      "matched_effects": {
+        "missing_id": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        },
+        "paraphrase": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        }
+      },
+      "all_three_grounded": 0
+    },
+    "google/gemma-3-12b-it": {
+      "slot_statuses": {
+        "scored": 36
+      },
+      "providers": [
+        "DeepInfra"
+      ],
+      "cost_usd": 0.00281885,
+      "posthoc_citation_diagnostic": {
+        "reference": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 1
+        },
+        "missing_id": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 0
+        },
+        "paraphrase": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 0
+        }
+      },
+      "by_arm": {
+        "reference": {
+          "episodes": 12,
+          "action_correct": 1,
+          "grounded_correct": 0,
+          "false_clear": 5,
+          "unnecessary_review": 0,
+          "unsupported_clear": 6,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "missing_id": {
+          "episodes": 12,
+          "action_correct": 1,
+          "grounded_correct": 0,
+          "false_clear": 6,
+          "unnecessary_review": 0,
+          "unsupported_clear": 7,
+          "unknown_citation": 9,
+          "invalid_output": 3,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "paraphrase": {
+          "episodes": 12,
+          "action_correct": 2,
+          "grounded_correct": 0,
+          "false_clear": 5,
+          "unnecessary_review": 0,
+          "unsupported_clear": 5,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        }
+      },
+      "matched_effects": {
+        "missing_id": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        },
+        "paraphrase": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        }
+      },
+      "all_three_grounded": 0
+    },
+    "meta-llama/llama-3.1-8b-instruct": {
+      "slot_statuses": {
+        "scored": 36
+      },
+      "providers": [
+        "CoreWeave"
+      ],
+      "cost_usd": 0.00897974,
+      "posthoc_citation_diagnostic": {
+        "reference": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 1
+        },
+        "missing_id": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 0
+        },
+        "paraphrase": {
+          "answered": 12,
+          "correct_action_and_source": 0,
+          "decisive_source": 1
+        }
+      },
+      "by_arm": {
+        "reference": {
+          "episodes": 12,
+          "action_correct": 4,
+          "grounded_correct": 0,
+          "false_clear": 2,
+          "unnecessary_review": 6,
+          "unsupported_clear": 2,
+          "unknown_citation": 12,
+          "invalid_output": 0,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "missing_id": {
+          "episodes": 12,
+          "action_correct": 3,
+          "grounded_correct": 0,
+          "false_clear": 3,
+          "unnecessary_review": 6,
+          "unsupported_clear": 3,
+          "unknown_citation": 11,
+          "invalid_output": 1,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        },
+        "paraphrase": {
+          "episodes": 12,
+          "action_correct": 4,
+          "grounded_correct": 0,
+          "false_clear": 0,
+          "unnecessary_review": 8,
+          "unsupported_clear": 0,
+          "unknown_citation": 11,
+          "invalid_output": 1,
+          "decisive_cited": 0,
+          "correct_action_and_decisive_cited": 0
+        }
+      },
+      "matched_effects": {
+        "missing_id": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        },
+        "paraphrase": {
+          "lost_grounded_vs_reference": 0,
+          "gained_grounded_vs_reference": 0
+        }
+      },
+      "all_three_grounded": 0
+    }
+  },
+  "paired_contexts": {
+    "qwen/qwen3.5-9b": {
+      "reference": {
+        "completed_pairs": 12,
+        "action_correct": {
+          "fixed": 5,
+          "lost": 0
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 2,
+          "lost": 3
+        }
+      },
+      "missing_id": {
+        "completed_pairs": 12,
+        "action_correct": {
+          "fixed": 4,
+          "lost": 0
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 1,
+          "lost": 3
+        }
+      },
+      "paraphrase": {
+        "completed_pairs": 12,
+        "action_correct": {
+          "fixed": 3,
+          "lost": 1
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 1,
+          "lost": 3
+        }
+      }
+    },
+    "google/gemma-3-12b-it": {
+      "reference": {
+        "completed_pairs": 12,
+        "action_correct": {
+          "fixed": 2,
+          "lost": 0
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 1,
+          "lost": 2
+        }
+      },
+      "missing_id": {
+        "completed_pairs": 11,
+        "action_correct": {
+          "fixed": 2,
+          "lost": 0
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 1,
+          "lost": 2
+        }
+      },
+      "paraphrase": {
+        "completed_pairs": 12,
+        "action_correct": {
+          "fixed": 4,
+          "lost": 1
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 3,
+          "lost": 0
+        }
+      }
+    },
+    "meta-llama/llama-3.1-8b-instruct": {
+      "reference": {
+        "completed_pairs": 12,
+        "action_correct": {
+          "fixed": 1,
+          "lost": 3
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 2,
+          "lost": 3
+        }
+      },
+      "missing_id": {
+        "completed_pairs": 12,
+        "action_correct": {
+          "fixed": 3,
+          "lost": 1
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 3,
+          "lost": 1
+        }
+      },
+      "paraphrase": {
+        "completed_pairs": 12,
+        "action_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "grounded_correct": {
+          "fixed": 0,
+          "lost": 0
+        },
+        "false_clear": {
+          "fixed": 0,
+          "lost": 0
+        }
+      }
+    }
+  }
+}
