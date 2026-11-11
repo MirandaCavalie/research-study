@@ -177,15 +177,18 @@ def report(cases, attempts, context="archive"):
             "cost_usd": round(sum(r.get("cost") or 0 for r in attempts), 8), "models": models, **offline(cases)}
 
 
-def paired_contexts(cases, before_attempts, after_attempts, before_context="archive"):
+def paired_contexts(cases, before_attempts, after_attempts, before_context="archive", *, include_counts=False):
     """Count within-model, within-episode changes in action and evidence grade."""
     slots = [{(row["model"], row["episode"]): row for row in attempts}
              for attempts in (before_attempts, after_attempts)]
+    metrics = ("action_correct", "grounded_correct", "false_clear")
     result = {}
     for model in MODELS:
-        by_arm = {arm: {"completed_pairs": 0, **{
-            metric: {"fixed": 0, "lost": 0} for metric in ("action_correct", "grounded_correct", "false_clear")
-        }} for arm in ARMS}
+        by_arm = {arm: {"completed_pairs": 0, **{metric: {"fixed": 0, "lost": 0} for metric in metrics}}
+                  for arm in ARMS}
+        if include_counts:
+            for arm in by_arm.values():
+                arm.update(action_changes=0, before=dict.fromkeys(metrics, 0), after=dict.fromkeys(metrics, 0))
         for case, gold, _ in cases:
             before_row, after_row = [rows.get((model, case["episode"]), {}) for rows in slots]
             if before_row.get("status") not in COMPLETE or after_row.get("status") not in COMPLETE:
@@ -194,7 +197,12 @@ def paired_contexts(cases, before_attempts, after_attempts, before_context="arch
             arm["completed_pairs"] += 1
             before = grade(view(case, before_context), gold, before_row.get("prediction", {}))
             after = grade(view(case, "attributes"), gold, after_row.get("prediction", {}))
-            for metric in ("action_correct", "grounded_correct", "false_clear"):
+            if include_counts:
+                arm["action_changes"] += before["decision"] != after["decision"]
+            for metric in metrics:
+                if include_counts:
+                    arm["before"][metric] += before[metric]
+                    arm["after"][metric] += after[metric]
                 if before[metric] != after[metric]:
                     improved = before[metric] if metric == "false_clear" else after[metric]
                     arm[metric]["fixed" if improved else "lost"] += 1
@@ -327,7 +335,7 @@ def main():
                 parser.error("The treatment trace has responses from multiple routes for a model")
             reference = [row for row in reference if (row["model"], row["route"]) in active_routes]
             result["unrestricted_models"] = report(cases, reference, "attributes")["models"]
-            result["paired_citations"] = paired_contexts(cases, reference, attempts, before_context="attributes")
+            result["paired_citations"] = paired_contexts(cases, reference, attempts, before_context="attributes", include_counts=True)
     print(json.dumps(result, indent=2))
 
 
