@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from copy import deepcopy
 from getpass import getpass
 from http.client import HTTPException
 import json
@@ -155,13 +156,17 @@ def request_model(key, model, case, view, route=None):
     return request_prediction(key, model, route or MODELS[model], {"view": view, "episode": case["episode"]}, prompt(case, view))
 
 
-def request_prediction(key, model, route, metadata, content, *, disable_reasoning=True, max_tokens=192):
+def request_prediction(key, model, route, metadata, content, *, disable_reasoning=True, max_tokens=192, citation_ids=None):
     provider, reported = route
     row = {"model": model, "route": provider, **metadata}
     if len(content.encode()) > 4600:
         raise ValueError("The development prompt exceeds its byte budget")
+    response_schema = RESPONSE_SCHEMA
+    if citation_ids is not None:
+        response_schema = deepcopy(RESPONSE_SCHEMA)
+        response_schema["json_schema"]["schema"]["properties"]["evidence"]["items"]["enum"] = citation_ids
     payload = {
-        "model": model, "messages": [{"role": "user", "content": content}], "response_format": RESPONSE_SCHEMA,
+        "model": model, "messages": [{"role": "user", "content": content}], "response_format": response_schema,
         "temperature": 0, "max_tokens": max_tokens,
         "provider": {"only": [provider], "allow_fallbacks": False, "require_parameters": True,
                      "max_price": {"prompt": 3, "completion": 15, "request": 0}},

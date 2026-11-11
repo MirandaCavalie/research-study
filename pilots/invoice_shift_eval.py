@@ -177,23 +177,23 @@ def report(cases, attempts, context="archive"):
             "cost_usd": round(sum(r.get("cost") or 0 for r in attempts), 8), "models": models, **offline(cases)}
 
 
-def paired_contexts(cases, archive_attempts, filtered_attempts):
+def paired_contexts(cases, before_attempts, after_attempts, before_context="archive"):
     """Count within-model, within-episode changes in action and evidence grade."""
     slots = [{(row["model"], row["episode"]): row for row in attempts}
-             for attempts in (archive_attempts, filtered_attempts)]
+             for attempts in (before_attempts, after_attempts)]
     result = {}
     for model in MODELS:
         by_arm = {arm: {"completed_pairs": 0, **{
             metric: {"fixed": 0, "lost": 0} for metric in ("action_correct", "grounded_correct", "false_clear")
         }} for arm in ARMS}
         for case, gold, _ in cases:
-            archive, filtered = [rows.get((model, case["episode"]), {}) for rows in slots]
-            if archive.get("status") not in COMPLETE or filtered.get("status") not in COMPLETE:
+            before_row, after_row = [rows.get((model, case["episode"]), {}) for rows in slots]
+            if before_row.get("status") not in COMPLETE or after_row.get("status") not in COMPLETE:
                 continue
             arm = by_arm[gold["arm"]]
             arm["completed_pairs"] += 1
-            before = grade(view(case, "archive"), gold, archive.get("prediction", {}))
-            after = grade(view(case, "attributes"), gold, filtered.get("prediction", {}))
+            before = grade(view(case, before_context), gold, before_row.get("prediction", {}))
+            after = grade(view(case, "attributes"), gold, after_row.get("prediction", {}))
             for metric in ("action_correct", "grounded_correct", "false_clear"):
                 if before[metric] != after[metric]:
                     improved = before[metric] if metric == "false_clear" else after[metric]
@@ -202,7 +202,7 @@ def paired_contexts(cases, archive_attempts, filtered_attempts):
     return result
 
 
-def run(cases, key, path, attempts, context="archive"):
+def run(cases, key, path, attempts, context="archive", *, citation_choices=False):
     if len(cases) * len(MODELS) != PLANNED or any(len(formatted_prompt(case, context).encode()) > 4600 for case, _, _ in cases):
         raise ValueError("Frozen request limits changed")
     if context == "attributes" and not all(
@@ -216,8 +216,14 @@ def run(cases, key, path, attempts, context="archive"):
     providers = {}
 
     def call(model, case):
-        return request_prediction(key, model, MODELS[model], {"episode": case["episode"], "context": context}, formatted_prompt(case, context),
-                                  disable_reasoning=model.startswith("qwen/"), max_tokens=MAX_COMPLETION)
+        metadata = {"episode": case["episode"], "context": context}
+        citation_ids = None
+        if citation_choices:
+            citation_ids = [doc["id"] for doc in view(case, context)["documents"]]
+            metadata["citation_choices"] = True
+        return request_prediction(key, model, MODELS[model], metadata, formatted_prompt(case, context),
+                                  disable_reasoning=model.startswith("qwen/"), max_tokens=MAX_COMPLETION,
+                                  citation_ids=citation_ids)
 
     def pending_work(retries):
         return [(model, case) for case, _, _ in sorted(cases, key=lambda x: x[0]["episode"])
@@ -272,9 +278,15 @@ def main():
     parser.add_argument("--trace", type=Path)
     parser.add_argument("--context", choices=("archive", "attributes"), default="archive")
     parser.add_argument("--archive-trace", type=Path, help="Compare a filtered trace against the full archive")
+    parser.add_argument("--citation-choices", action="store_true", help="Restrict citations to the six visible document IDs")
+    parser.add_argument("--unrestricted-trace", type=Path, help="Compare citation choices with unrestricted citations")
     args = parser.parse_args()
     if args.archive_trace and args.context != "attributes":
         parser.error("--archive-trace requires --context attributes")
+    if args.citation_choices and args.context != "attributes":
+        parser.error("--citation-choices requires --context attributes")
+    if args.unrestricted_trace and not args.citation_choices:
+        parser.error("--unrestricted-trace requires --citation-choices")
     cases = list(episodes())
     if args.mode == "offline":
         result = offline(cases)
@@ -282,13 +294,14 @@ def main():
         if args.trace is None:
             parser.error("models and replay require --trace")
         attempts = [json.loads(line) for line in args.trace.read_text().splitlines() if line.strip()] if args.trace.exists() else []
-        if any(row.get("context", "archive") != args.context for row in attempts):
-            parser.error("The trace contains a different context")
+        if any(row.get("context", "archive") != args.context or row.get("citation_choices", False) != args.citation_choices
+               for row in attempts):
+            parser.error("The trace contains a different experiment configuration")
         if args.mode == "models":
             key = os.environ.get("OPENROUTER_API_KEY") or getpass("OpenRouter API key: ")
             if not key:
                 raise SystemExit("An OpenRouter API key is required")
-            attempts = run(cases, key, args.trace, attempts, args.context)
+            attempts = run(cases, key, args.trace, attempts, args.context, citation_choices=args.citation_choices)
         result = report(cases, attempts, args.context)
         if args.archive_trace:
             reference = [json.loads(line) for line in args.archive_trace.read_text().splitlines() if line.strip()]
@@ -296,6 +309,12 @@ def main():
                 parser.error("The archive trace contains filtered responses")
             result["archive_models"] = report(cases, reference)["models"]
             result["paired_contexts"] = paired_contexts(cases, reference, attempts)
+        if args.unrestricted_trace:
+            reference = [json.loads(line) for line in args.unrestricted_trace.read_text().splitlines() if line.strip()]
+            if any(row.get("context") != "attributes" or row.get("citation_choices", False) for row in reference):
+                parser.error("The reference trace must use four records and unrestricted citations")
+            result["unrestricted_models"] = report(cases, reference, "attributes")["models"]
+            result["paired_citations"] = paired_contexts(cases, reference, attempts, before_context="attributes")
     print(json.dumps(result, indent=2))
 
 

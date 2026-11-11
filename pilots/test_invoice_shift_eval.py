@@ -1,6 +1,7 @@
 """Regression checks for independent perturbations and fallback linkage."""
 
 from http.client import RemoteDisconnected
+import json
 import unittest
 from unittest.mock import patch
 
@@ -76,6 +77,21 @@ class InvoiceShiftTest(unittest.TestCase):
             result = request_prediction('test-key', 'test-model', ('test-route', 'test-provider'), {'episode': 'demo'}, 'prompt')
         self.assertEqual(result['status'], 'transport_error')
         self.assertNotIn('test-key', str(result))
+
+    def test_request_constrains_only_evidence_items_and_leaves_default_schema_intact(self):
+        case, _, _ = self.cases[0]
+        ids = [doc['id'] for doc in view(case, 'attributes')['documents']]
+        with patch('invoice_evidence_eval.build_opener') as opener:
+            send = opener.return_value.open
+            send.side_effect = RemoteDisconnected()
+            request_prediction('test-key', 'model', ('route', 'provider'), {}, 'prompt', citation_ids=ids)
+            constrained = json.loads(send.call_args.args[0].data)
+            request_prediction('test-key', 'model', ('route', 'provider'), {}, 'prompt')
+            unrestricted = json.loads(send.call_args.args[0].data)
+        items = constrained['response_format']['json_schema']['schema']['properties']['evidence']['items']
+        self.assertEqual(items.pop('enum'), ids)
+        self.assertEqual(len(ids), 6)
+        self.assertEqual(constrained, unrestricted)
 
 
 if __name__ == '__main__':
