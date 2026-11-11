@@ -202,7 +202,7 @@ def paired_contexts(cases, before_attempts, after_attempts, before_context="arch
     return result
 
 
-def run(cases, key, path, attempts, context="archive", *, citation_choices=False):
+def run(cases, key, path, attempts, context="archive", *, citation_choices=False, routes=None):
     if len(cases) * len(MODELS) != PLANNED or any(len(formatted_prompt(case, context).encode()) > 4600 for case, _, _ in cases):
         raise ValueError("Frozen request limits changed")
     if context == "attributes" and not all(
@@ -211,7 +211,8 @@ def run(cases, key, path, attempts, context="archive", *, citation_choices=False
     ):
         raise ValueError("A filtered case is missing its four records or decisive evidence")
     slots = {(r["model"], r["episode"]): r for r in attempts}
-    eligible = set(MODELS)
+    routes = MODELS if routes is None else routes
+    eligible = set(routes)
     next_start = 0.0
     providers = {}
 
@@ -221,13 +222,13 @@ def run(cases, key, path, attempts, context="archive", *, citation_choices=False
         if citation_choices:
             citation_ids = [doc["id"] for doc in view(case, context)["documents"]]
             metadata["citation_choices"] = True
-        return request_prediction(key, model, MODELS[model], metadata, formatted_prompt(case, context),
+        return request_prediction(key, model, routes[model], metadata, formatted_prompt(case, context),
                                   disable_reasoning=model.startswith("qwen/"), max_tokens=MAX_COMPLETION,
                                   citation_ids=citation_ids)
 
     def pending_work(retries):
         return [(model, case) for case, _, _ in sorted(cases, key=lambda x: x[0]["episode"])
-                for model in MODELS if model in eligible and (
+                for model in routes if model in eligible and (
                     (model, case["episode"]) not in slots or
                     (retries and slots[model, case["episode"]]["status"] in TRANSIENT)
                 )]
@@ -241,7 +242,7 @@ def run(cases, key, path, attempts, context="archive", *, citation_choices=False
             if len(attempts) % 12 == 0:
                 print(f"{len(attempts)} API attempts; {sum(r['status'] in COMPLETE for r in slots.values())} completed slots", file=sys.stderr, flush=True)
 
-        for model in MODELS:
+        for model in routes:
             if not any(m == model for m, _ in slots):
                 row = call(model, cases[0][0])
                 save(row)
@@ -261,7 +262,7 @@ def run(cases, key, path, attempts, context="archive", *, citation_choices=False
                     finished, waiting = wait(waiting, return_when=FIRST_COMPLETED)
                     for job in finished:
                         save(job.result())
-                provider = MODELS[model][1]
+                provider = routes[model][1]
                 time.sleep(max(0, max(next_start, providers.get(provider, 0)) - time.monotonic()))
                 now = time.monotonic()
                 next_start = now + 2.4
@@ -279,7 +280,9 @@ def main():
     parser.add_argument("--context", choices=("archive", "attributes"), default="archive")
     parser.add_argument("--archive-trace", type=Path, help="Compare a filtered trace against the full archive")
     parser.add_argument("--citation-choices", action="store_true", help="Restrict citations to the six visible document IDs")
-    parser.add_argument("--unrestricted-trace", type=Path, help="Compare citation choices with unrestricted citations")
+    parser.add_argument("--unrestricted-trace", type=Path, action="append", help="Compare choices with same-provider unrestricted citations")
+    parser.add_argument("--model", choices=tuple(MODELS), action="append", help="Limit live requests to this model")
+    parser.add_argument("--qwen-primeintellect", action="store_true", help="Pin Qwen to PrimeIntellect BF16")
     args = parser.parse_args()
     if args.archive_trace and args.context != "attributes":
         parser.error("--archive-trace requires --context attributes")
@@ -298,10 +301,16 @@ def main():
                for row in attempts):
             parser.error("The trace contains a different experiment configuration")
         if args.mode == "models":
+            routes = {model: MODELS[model] for model in (args.model or MODELS)}
+            if args.qwen_primeintellect and "qwen/qwen3.5-9b" in routes:
+                routes["qwen/qwen3.5-9b"] = ("primeintellect/bf16", "PrimeIntellect")
+            if any(row["model"] in routes and row.get("route") != routes[row["model"]][0] for row in attempts):
+                parser.error("An existing response uses a different provider route")
             key = os.environ.get("OPENROUTER_API_KEY") or getpass("OpenRouter API key: ")
             if not key:
                 raise SystemExit("An OpenRouter API key is required")
-            attempts = run(cases, key, args.trace, attempts, args.context, citation_choices=args.citation_choices)
+            attempts = run(cases, key, args.trace, attempts, args.context,
+                           citation_choices=args.citation_choices, routes=routes)
         result = report(cases, attempts, args.context)
         if args.archive_trace:
             reference = [json.loads(line) for line in args.archive_trace.read_text().splitlines() if line.strip()]
@@ -310,9 +319,13 @@ def main():
             result["archive_models"] = report(cases, reference)["models"]
             result["paired_contexts"] = paired_contexts(cases, reference, attempts)
         if args.unrestricted_trace:
-            reference = [json.loads(line) for line in args.unrestricted_trace.read_text().splitlines() if line.strip()]
+            reference = [json.loads(line) for path in args.unrestricted_trace for line in path.read_text().splitlines() if line.strip()]
             if any(row.get("context") != "attributes" or row.get("citation_choices", False) for row in reference):
                 parser.error("The reference trace must use four records and unrestricted citations")
+            active_routes = {(row["model"], row["route"]) for row in attempts if row["status"] in COMPLETE}
+            if len(active_routes) != len({model for model, _ in active_routes}):
+                parser.error("The treatment trace has responses from multiple routes for a model")
+            reference = [row for row in reference if (row["model"], row["route"]) in active_routes]
             result["unrestricted_models"] = report(cases, reference, "attributes")["models"]
             result["paired_citations"] = paired_contexts(cases, reference, attempts, before_context="attributes")
     print(json.dumps(result, indent=2))
