@@ -2,9 +2,11 @@
 
 Miranda Cavalie · prepared for the meeting with George Williams · November 13, 2026
 
-**Ask for this meeting:** pick one of the three directions below, agree on the first venue, and decide whether to send the NAACL 2027 SRW mentorship request by **November 16**.
+**Main target: NAACL 2027 Student Research Workshop** (San Francisco). The *Research Papers* category accepts work in progress with preliminary results. The format is a 4-page short paper plus proof of student status, due **January 11, 2027**. The optional mentorship request is due **November 16, 2026**.
 
-**Recommendation:** Proposal A for the NAACL SRW paper (January 11), with B as the follow-up for FinNLP or RANLP, and C kept as an optional interpretability thread.
+**Ask for this meeting:** confirm NAACL SRW as the first target, pick the topic, and decide today whether to send the mentorship request by November 16.
+
+**Recommendation:** Proposal A for NAACL SRW. A 4-page paper with preliminary results fits one clear question and one factorial experiment. B and C are follow-ups for RANLP, FinNLP or EASE after January.
 
 ## What the pilots already tell us
 
@@ -38,7 +40,9 @@ Run it on 4–5 open-weight models through OpenRouter: Qwen3.5-9B, Gemma 3 12B, 
 
 **Expected contribution.** A matched measurement of which harness components actually reduce unsafe actions in small open models, and which only improve citation form. Pilot findings 1 and 2 suggest the answer is not obvious, so a negative result is still publishable.
 
-**Fit.** Strong for the NAACL SRW 4-page short paper (preliminary results allowed) and for FinNLP (financial agents, tool use, evaluation). It reuses nearly all existing code (`invoice_shift_eval.py`).
+**Fit for NAACL SRW.** It is an NLP question at its core: grounded generation, citation faithfulness, and robustness to paraphrased instructions, all in small open-weight models. One factorial table and one figure fit in 4 pages, and preliminary results are acceptable. It reuses nearly all existing code (`invoice_shift_eval.py`). If it is not accepted, or if we extend it, it can go to FinNLP (financial agents) or EASE (harness design).
+
+**4-page outline.** (1) Introduction: small open models acting on financial evidence, and why the harness matters. (2) Task and data: three actions, synthetic roots, and the reference, missing-ID and paraphrase versions. (3) Harness factors and models. (4) Results: wrongful clearances and grounded actions by factor, with matched intervals. (5) Limitations: synthetic data, a single domain, and rules as the upper bound.
 
 **Risks.** The synthetic task could look as if it was built for rules to win. To address that, put the paraphrase and unstructured-memo conditions at the center and describe rules as the structured-input upper bound.
 
@@ -70,14 +74,16 @@ Run it on 4–5 open-weight models through OpenRouter: Qwen3.5-9B, Gemma 3 12B, 
 
 ## Venues and timing
 
-| Venue | Format | Deadline | Best match |
+| Venue | When to choose it | Deadline and format | Best match |
 |---|---|---|---|
-| NAACL 2027 SRW | 4-page short, student first author | Mentorship request **Nov 16, 2026**; paper **Jan 11, 2027** | A |
-| FinNLP 2027 (ACL workshop) | 4 or 8 pages | To be announced | A or B |
-| RANLP 2027 | Short or long | Mar 25 / May 25, 2027 | B (or A extended) |
-| BayLearn | Abstract | Usually summer (confirm) | C |
+| **NAACL 2027 SRW** (San Francisco), **main target** | A student paper with one bounded experiment. *Research Papers* accepts work in progress with preliminary results. | 4-page short plus proof of student status. Mentorship request **Nov 16, 2026**; paper **Jan 11, 2027**. [Call](https://2027.naacl.org/calls/srw/) | A |
+| **RANLP 2027** (Varna, Bulgaria) | If the central question is *when a small model is enough*. The call names SLMs, efficiency and evaluation. | 6-page short. Submission **Mar 25** or **May 25, 2027**; abstract registration 10 days before each. [Topics](https://ranlp.org/2027/) · [Submissions](https://ranlp.org/2027/index.php/submissions/) | B, or A extended |
+| **FinNLP 2027** (ACL workshop) | If the center is a financial agent deciding with incomplete evidence (tool use, evaluation, agent safety). | 4-page short. Deadline to be announced. [Call](https://sigfintech.github.io/finnlp2027/call-for-papers.html) | A or B |
+| **EASE 2027 – Short Papers and Emerging Results** | If the contribution is how the harness was designed and evaluated, for example adding a pre-execution check with the model held fixed. | Abstract **Feb 22**, paper **Mar 1, 2027**. [Dates](https://conf.researchr.org/dates/ease-2027) | A, harness framing |
 
-The directed study itself runs from January 25 to May 13, 2027, with the proposal and venue choice due March 5. Submitting to NAACL SRW would mean doing most of A before the course starts. RANLP in May or FinNLP fits the syllabus timeline more naturally.
+**Sequence:** NAACL SRW in January with A. Then, during the course, EASE (March 1) with A from the harness-engineering angle, or RANLP (March 25 / May 25) with B. FinNLP once its deadline is published. Each venue's dual-submission policy needs to be checked before resubmitting the same work.
+
+The directed study itself runs from January 25 to May 13, 2027, with the proposal and venue choice due March 5. Targeting NAACL SRW means doing most of A before the course starts, between now and January 11.
 
 ## Plan for A if we target January 11
 
@@ -92,6 +98,6 @@ The directed study itself runs from January 25 to May 13, 2027, with the proposa
 ## Questions for George
 
 1. Keep the finance and invoice setting, or move to a general agent benchmark?
-2. Is NAACL SRW on January 11 worth the push, or should we aim for FinNLP or RANLP within the course timeline?
+2. Do we send the NAACL SRW mentorship request by November 16? Can you sign off as advisor on the January 11 timeline?
 3. How central should interpretability be: a core part (C) or an add-on?
 4. Who can label cases independently, and do we have compute or budget beyond OpenRouter?
