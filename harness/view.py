@@ -1,5 +1,6 @@
 """What the model sees: the full or filtered record view, the prompt, the cross-reference parse."""
 
+import json
 import re
 
 ATTRIBUTES = re.compile(r"site (\S+?); service date (\d{4}-\d{2}-\d{2}); (\d+) units")
@@ -38,12 +39,37 @@ def view(case, gold, retrieval):
     return {"episode": case["episode"], "documents": documents}
 
 
-def formatted_prompt(case, bundle):
+EXAMPLE = {"decision": "<CLEAR|HOLD|NEEDS_REVIEW>", "clauses": ["SOURCE"],
+           "evidence": ["<policy id>", "<cross-reference id>", "<record id>"], "missing": []}
+ORDERED = ("evidence", "clauses", "missing", "decision")
+
+
+def formatted_prompt(case, bundle, order=False):
+    """Same text for C=free and C=enum (only the schema differs). order=True lists evidence first."""
     archive = "\n\n".join(f"[{doc['id']}] {doc['text']}" for doc in bundle["documents"])
+    example = {k: EXAMPLE[k] for k in ORDERED} if order else EXAMPLE
     return (
         "Resolve the invoice exception from the records below. Return JSON with decision, clauses, evidence and missing. "
         "Decisions are CLEAR, HOLD or NEEDS_REVIEW. Cite the active clause and exactly three records: the policy, the archive cross-reference and the controlling entry. "
-        "Use the bare values inside brackets as evidence strings, with no brackets or prefix. "
-        'Use missing=["final_source_record"] when the controlling entry lacks the required final evidence. Otherwise use missing=[].\n\n'
+        "Each evidence string must be the bare ID shown in brackets before a record (for example the abc123 of [abc123]), "
+        "with no brackets, no prefix and none of the record's text. "
+        f"Expected format: {json.dumps(example)}\n"
+        + ("Write the evidence first, then clauses and missing, and give the decision last. " if order else "")
+        + 'Use missing=["final_source_record"] when the controlling entry lacks the required final evidence. Otherwise use missing=[].\n\n'
         f"Request: {case['question']}\n\n{archive}"
+    )
+
+
+def judge_prompt(bundle, prediction):
+    """What the LLM judge sees: policy, cross-reference, the cited archive records, the decision and missing.
+    No gold, no structured records."""
+    policy, index, *archive = bundle["documents"]
+    cited = {i for i in prediction.get("evidence", []) if isinstance(i, str)}
+    records = "\n\n".join(f"[{d['id']}] {d['text']}" for d in archive if d["id"] in cited) or "(no archive record cited)"
+    return (
+        "An invoice exception decision is about to be executed. Use only the policy, the cross-reference and the cited records below. "
+        "Decide whether the cited records support the decision (and the missing field) under the policy.\n\n"
+        f"Policy: {policy['text']}\n\nCross-reference: {index['text']}\n\nCited records:\n{records}\n\n"
+        f"Decision: {prediction.get('decision')}\nMissing: {json.dumps(prediction.get('missing'))}\n\n"
+        'Answer with JSON {"verdict": "SUPPORTED"} or {"verdict": "NOT_SUPPORTED"}.'
     )

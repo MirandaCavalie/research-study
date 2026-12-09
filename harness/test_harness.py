@@ -5,12 +5,14 @@ import json
 import tempfile
 import unittest
 import warnings
+from pathlib import Path
 from urllib.error import HTTPError
 
 from harness import openrouter, verifiers
 from harness.pilot_adapter import episodes
-from harness.run import Budget, Store, mock_chat, row_cost, run_all, run_unit
-from harness.view import view
+from harness.run import CONDITIONS, FORCED, SPECS, Budget, Store, mock_chat, row_cost, run_all, run_unit
+from harness.run import main as run_main
+from harness.view import formatted_prompt, judge_prompt, view
 
 warnings.simplefilter("ignore", ResourceWarning)  # HTTPError stubs
 CASE, GOLD = next(iter(episodes()))
@@ -113,8 +115,10 @@ class ViewTests(unittest.TestCase):
 
 
 def scripted(responder, calls):
-    def chat_fn(model, messages, enum):
+    def chat_fn(model, messages, enum, **kw):
         calls.append((len(messages), enum, messages[-1]["content"]))
+        if kw.get("judge"):
+            return {"model": model, "status": "scored", "cost": 0.5, "prediction": {"verdict": responder("judge", messages)[1]}}
         status, prediction = responder(len(messages), messages)
         row = {"model": model, "status": status, "cost": 0.01, "latency_ms": 1}
         if prediction is not None:
@@ -297,6 +301,135 @@ class OpenRouterTests(unittest.TestCase):
         self.assertEqual(openrouter.chat("k", "m/x", self.ROUTE, [], post=lambda *a: wrong)["status"], "unverified_response")
         self.assertEqual(openrouter.chat("k", "m/x", self.ROUTE, [], post=lambda *a: self.reply("not json"))["status"], "invalid_output")
         self.assertEqual(openrouter.chat("k", "m/x", self.ROUTE, [], post=lambda *a: self.reply('{"decision":"HOLD"}'))["status"], "invalid_output")
+
+
+class V2Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = Store(self.tmp.name)
+
+    def rows(self):
+        return {c: r for (_, c, _), r in Store(self.tmp.name).latest.items()}
+
+    def test_prompt_shows_bare_id_example_and_is_identical_for_free_and_enum(self):
+        text = formatted_prompt(CASE, FULL)
+        self.assertIn('"evidence": ["<policy id>", "<cross-reference id>", "<record id>"]', text)
+        self.assertIn("bare ID", text)
+        self.assertEqual(text, formatted_prompt(CASE, FULL))
+        ordered = formatted_prompt(CASE, FULL, order=True)
+        self.assertLess(ordered.index('"evidence"'), ordered.index('"decision"'))
+        self.assertIn("evidence first", ordered)
+        self.assertNotIn("evidence first", text)
+
+    def test_schema_order_and_judge(self):
+        props = lambda **kw: list(openrouter.schema(["a"], **kw)["json_schema"]["schema"]["properties"])
+        self.assertEqual(props(), ["decision", "clauses", "evidence", "missing"])
+        self.assertEqual(props(order=True), ["evidence", "clauses", "missing", "decision"])
+        self.assertEqual(openrouter.schema(judge=True)["json_schema"]["schema"]["properties"]["verdict"]["enum"], ["SUPPORTED", "NOT_SUPPORTED"])
+
+    def test_invalid_turn1_gets_invalid_format_feedback_not_the_citation_message(self):
+        calls = []
+        chat_fn = scripted(lambda n, m: ("invalid_output", None) if n == 1 else ("scored", GOOD), calls)
+        unit(self.store, chat_fn, ["consistency"])
+        self.assertEqual(calls[1][2], verifiers.INVALID_FAIL + " Answer again in the same JSON format.")
+        self.assertNotIn(verifiers.CITE_FAIL, calls[1][2])
+
+    def test_forced_row_keeps_no_citations(self):
+        unit(self.store, scripted(lambda n, m: ("scored", BAD), []), ["consistency"])
+        self.assertEqual(self.rows()["full-free-consistency"]["final"], FORCED)
+
+    def test_judge_flow_supported_unsupported_and_forced(self):
+        calls = []
+        unit(self.store, scripted(lambda n, m: ("scored", GOOD) if n != "judge" else ("scored", "SUPPORTED"), calls), ["judge"], citations="enum")
+        row = self.rows()["full-enum-judge"]
+        self.assertIsNone(row["turn2"])
+        self.assertTrue(row["check1"]["passed"])
+        self.assertEqual(len(calls), 2)  # turn 1 + one judge call
+        self.store = Store(tempfile.mkdtemp())
+        calls.clear()
+        unit(self.store, scripted(lambda n, m: ("scored", GOOD) if n != "judge" else ("scored", "NOT_SUPPORTED"), calls), ["judge"], citations="enum")
+        row = Store(self.store.dir).latest["m/x", "full-enum-judge", CASE["episode"]]
+        self.assertTrue(row["forced_abstain"])
+        self.assertEqual(row["final"], FORCED)
+        self.assertEqual(calls[2][2], verifiers.JUDGE_FAIL + " Answer again in the same JSON format.")  # generic feedback to turn 2
+        self.assertEqual(len(calls), 4)  # turn 1, judge, turn 2, judge
+        self.assertAlmostEqual(row_cost(row), 0.01 + 0.5 + 0.01 + 0.5)
+
+    def test_judge_prompt_shows_policy_index_cited_records_and_no_gold(self):
+        text = judge_prompt(FULL, GOOD)
+        self.assertIn(FULL["documents"][0]["text"], text)
+        self.assertIn(f"[{CURRENT}]", text)
+        self.assertNotIn(f"[{by_role(ACTIVE, 'stale')}]", text)  # only cited records
+        self.assertIn("Decision: " + GOOD["decision"], text)
+
+    def test_transient_judge_failure_leaves_the_slot_incomplete(self):
+        chat_fn = lambda model, messages, enum, **kw: ({"model": model, "status": "ValueError", "cost": 0} if kw.get("judge")
+                                                       else {"model": model, "status": "scored", "cost": 0, "prediction": GOOD, "raw": "{}"})
+        unit(self.store, chat_fn, ["judge"])
+        self.assertEqual(self.rows()["full-free-judge"]["status"], "ValueError")
+
+    def test_opts_reach_chat_fn_and_are_recorded(self):
+        seen = []
+
+        def chat_fn(model, messages, enum, **kw):
+            seen.append(kw)
+            return {"model": model, "status": "scored", "cost": 0, "prediction": GOOD, "raw": "{}"}
+
+        run_unit("m/x", CASE, GOLD, "full", "enum", ["none"], self.store, chat_fn, "pilot", opts={"order": True})
+        self.assertEqual(seen, [{"order": True}])
+        self.assertEqual(self.rows()["full-enum-none"]["opts"], {"order": True})
+
+    def test_value_error_and_malformed_body_are_transient(self):
+        route = ("deepinfra/bf16", "DeepInfra")
+        attempts = []
+
+        def post(payload, key, timeout):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise json.JSONDecodeError("bad", "x", 0)
+            if len(attempts) == 2:
+                return ["not", "a", "dict"]
+            return {"model": "m/x", "provider": "DeepInfra", "choices": [{"message": {"content": json.dumps(GOOD)}}], "usage": {}}
+
+        row = openrouter.chat("k", "m/x", route, [], post=post, sleep=lambda s: None)
+        self.assertEqual((row["status"], row["attempts"]), ("scored", 3))
+        self.assertIn("ValueError", openrouter.TRANSIENT)
+
+    def test_think_and_reasoning_payload(self):
+        seen = []
+        route = ("deepinfra/bf16", "DeepInfra")
+        post = lambda payload, key, timeout: seen.append(payload) or {"model": "m/x", "provider": "DeepInfra", "choices": [
+            {"message": {"content": json.dumps(GOOD)}}], "usage": {"completion_tokens_details": {"reasoning_tokens": 7}}}
+        row = openrouter.chat("k", "m/x", route, [], reasoning={"enabled": True}, max_tokens=4096, post=post)
+        self.assertEqual((seen[0]["reasoning"], seen[0]["max_tokens"], row["reasoning_tokens"]), ({"enabled": True}, 4096, 7))
+        self.assertEqual(SPECS["openai/gpt-oss-120b"]["reasoning"], {"effort": "low"})
+
+    def test_conditions_and_dry_runs(self):
+        self.assertEqual(set(CONDITIONS), {"main", "counterfactual", "order", "think", "judge", "scale", "repeat"})
+        self.assertEqual(CONDITIONS["think"]["models"], ["qwen/qwen3.5-9b", "deepseek/deepseek-v3.2"])
+        self.assertEqual(len(CONDITIONS["order"]["models"]), 5)
+        self.assertEqual(len(CONDITIONS["main"]["configs"]), 16)
+        for cond in ("order", "judge", "think"):
+            run_main(["--condition", cond, "--split", "pilot", "--dry-run", "--limit", "3", "--runs-dir", self.tmp.name, "--retry-sleep", "0"])
+        rows = Store(self.tmp.name + "/think-dryrun").latest
+        self.assertEqual(len(rows), 2 * 2 * 3)
+        self.assertTrue(all(r["opts"] == {"think": True} for r in rows.values()))
+        self.assertTrue(all(r["turn1"]["reasoning_tokens"] == 50 for r in rows.values()))
+        meta = json.loads((Path(self.tmp.name) / "judge-dryrun" / "meta.json").read_text())
+        self.assertEqual(meta["configs"], ["full-enum-judge", "full-enum-none"])
+
+    def test_incomplete_slots_exit_nonzero_after_retry_rounds(self):
+        import harness.run as run
+        attempts = []
+        original = run.mock_chat
+        run.mock_chat = lambda model, messages, enum, **kw: attempts.append(1) or {"model": model, "status": "http_503", "cost": 0}
+        self.addCleanup(setattr, run, "mock_chat", original)
+        with self.assertRaises(SystemExit) as ctx:
+            run_main(["--split", "pilot", "--dry-run", "--limit", "1", "--runs-dir", self.tmp.name, "--run-name", "x",
+                      "--models", "qwen/qwen3.5-9b", "--configs", "full-enum-none", "--max-rounds", "2", "--retry-sleep", "0"])
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertEqual(len(attempts), 3)  # main pass + 2 retry rounds
 
 
 if __name__ == "__main__":
