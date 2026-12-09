@@ -11,8 +11,12 @@
 \usepackage{xcolor}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 \newcommand{\WCR}{\textsc{wcr}}
+\newcommand{\clear}{\textsc{clear}}
+\newcommand{\hold}{\textsc{hold}}
+\newcommand{\review}{\textsc{needs\_review}}
 
-\title{Cited but Not Grounded: Which Harness Components Make\\Small Open-Weight Models Act on Evidence?}
+% Working title alternatives: "Cited but Not Grounded: ..." (crowded title family, see Kim et al. 2026).
+\title{Valid Citations, Wrong Actions: What Pre-Action Checks Actually Do\\for Small Open-Weight Invoice Agents}
 
 \author{Anonymous submission}
 
@@ -20,88 +24,108 @@
 \maketitle
 
 \begin{abstract}
-Agent harnesses often ask a model to cite the record behind each action, and treat a valid citation as evidence that the action is grounded. We test this assumption on a financial task where errors are asymmetric: resolving invoice exceptions as \textsc{clear}, \textsc{hold} or \textsc{needs\_review}. In pilots with small open-weight models, constraining citations to valid document IDs did not change a single decision, and most wrong decisions already cited the decisive record. We release a synthetic benchmark of 288 test episodes with structured ground truth and run a factorial ablation of three harness components (retrieval filtering, constrained citations, and pre-action checks, including a placebo re-check) across three small open models and one large open model. \todo{one-sentence headline result: which components reduce wrongful clearances and which only improve citations}.
+Agent harnesses often require a model to cite the record behind each action and treat a valid citation as evidence that the action is grounded. We test this on invoice-exception decisions, where paying an invoice that should have been blocked or escalated is the costly error. On a synthetic benchmark with structured ground truth, counterfactual edits and policy-blind baselines at chance, we ablate three harness components across five small open-weight models and two larger ones: retrieval filtering, schema-constrained citations, and pre-action checks. We decompose each check into the information it returns and the forced abstention it imposes, using a placebo re-check, a block-only arm and a feedback-only arm. \todo{headline: e.g., constrained citations make evidence machine-checkable without changing decisions; a decision--evidence consistency check reduces wrongful clearances, but X\% of the reduction is forced abstention; counterfactual edits show decisions follow the cited record in only Y\% of cases.}
 \end{abstract}
 
 \section{Introduction}
 
-Accounts-payable teams increasingly route invoice exceptions to language-model agents: an invoice is flagged, the agent reads the policy and the archive, and decides whether to release payment. The costly error is a \emph{wrongful clearance}: paying an invoice that a rule should have blocked or a human should have reviewed. Harnesses guard against such errors by asking the model to cite its evidence, so that a reviewer, or a downstream check, can audit the decision.
+Accounts-payable teams increasingly route invoice exceptions to language-model agents: an invoice is flagged, the agent reads the policy and the archive, and decides whether to release payment. The costly error is a \emph{wrongful clearance}, paying an invoice that a rule should have blocked or a human should have reviewed. Harnesses guard against it by asking the model to cite its evidence and by gating the action with checks before execution \citep{reddy2026reasonless,srivastava2026cfagentbench}.
 
-A citation is only useful if the decision depends on it. Chain-of-thought explanations can misrepresent what drives a model's answer \citep{turpin2023language,li2026performative}, and in retrieval-augmented generation correct citations are often post-hoc rationalizations \citep{wallat2025correctness,khan2026postrationalization}. We ask the corresponding question for agent harnesses: \emph{which harness components make small open-weight models decide on evidence, and which only make the output look grounded?}
+A citation guards the action only if the action depends on it. Stated reasons can misrepresent what drives a model's output, whether chain-of-thought \citep{turpin2023language,li2026performative}, RAG citations \citep{wallat2025correctness,abbas2026citedunused}, or cited refusal reasons \citep{kim2026citednotcausal}. We ask the corresponding question for agent actions: \emph{which harness components change what small open-weight models decide, and which only change how their decisions look?}
 
-Our pilots motivate the question. When we restricted citations to the IDs visible in the prompt, citation validity rose while all 108 decisions stayed identical, including 33 wrongful clearances. In 40 of the 71 wrong decisions the model cited the very record that determined the correct answer. The models were \emph{cited but not grounded}.
-
-We contribute: (1) a synthetic invoice-exception benchmark with structured ground truth, held-out policy paraphrases, and a blind human-labeling kit; (2) a factorial ablation of retrieval filtering, constrained citations, and four pre-action checks, including a placebo that controls for the effect of a second attempt; (3) evidence that \todo{main finding}. Code and data are released.\footnote{\todo{anonymized repository link}}
+Answering it requires separating three things that a pre-action check usually bundles: the citation format it enforces, the information its feedback returns, and the abstention it forces when the model fails. Our contributions are:
+(1)~a synthetic invoice-exception benchmark with structured ground truth, balanced decoys on which policy-blind heuristics score at chance, held-out lexical paraphrases, a counterfactual split (flip, delete, or re-designate the decisive evidence), and a blind human-labeling kit;
+(2)~a factorial ablation of retrieval, citation constraints and pre-action checks, with a placebo re-check and block-only and feedback-only arms that isolate information from forced abstention, analyzed in both the model's own answers and the executed actions;
+(3)~findings that \todo{main findings}.
+Code and data are released.\footnote{\todo{anonymized repository link}}
 
 \section{Related Work}
 
-\paragraph{Faithfulness of explanations and citations.}
-Stated reasoning can diverge from the causes of a model's answer \citep{turpin2023language,lanham2023measuring,chen2025reasoning}, and reasoning text can continue after the answer is already fixed \citep{li2026performative}. Citation benchmarks measure whether a cited passage supports a generated statement \citep{gao2023alce,liu2023verifiability,rashkin2023ais}. Correctness and faithfulness of attributions can come apart \citep{adlakha2024evaluating,wallat2025correctness}, and RAG citations are often unused or post-rationalized \citep{abbas2026citedunused,khan2026postrationalization}. These works study text generation. We study an action with a gold label and an asymmetric cost, and we intervene on the harness rather than the model.
+\paragraph{Faithfulness of stated reasons.}
+Chain-of-thought explanations can diverge from the causes of an answer \citep{turpin2023language,lanham2023measuring,chen2025reasoning,li2026performative}. Citation benchmarks test whether a passage supports a statement \citep{gao2023alce,liu2023verifiability,rashkin2023ais}, yet correct citations are often post-rationalized or unused \citep{adlakha2024evaluating,wallat2025correctness,khan2026postrationalization,abbas2026citedunused}. \citet{kim2026citednotcausal} show with counterfactual audits that cited refusal reasons are often not causal. We bring the same counterfactual logic to \emph{actions} with gold labels and asymmetric costs, and intervene on the harness rather than the model.
 
-\paragraph{Verification and self-correction.}
-Self-correction without external feedback often fails to help \citep{huang2024cannot,kamoi2024when,weatherhead2025illusions}, unlike optimistic self-feedback loops \citep{madaan2023selfrefine,shinn2023reflexion}. We separate the information content of a check from the second attempt it grants by including a placebo re-check, following control-based designs in financial NLP \citep{tomar2026tools}. Deterministic verification in financial QA helps on one dataset and hurts on another \citep{thokal2026deterministic}.
+\paragraph{Pre-action verification and abstention.}
+Deterministic gates and policy engines block disallowed agent actions \citep{reddy2026reasonless}, and agent-trajectory provenance is an active topic \citep{du2026ledgermind,salas2026governed}. Self-correction without external feedback rarely helps \citep{huang2024cannot,kamoi2024when,weatherhead2025illusions}; control conditions have been used to locate where gains come from \citep{tomar2026tools}, and deterministic verification can help or hurt depending on the dataset \citep{thokal2026deterministic}. Agents also struggle to abstain when they should \citep{liu2026agentabstain,luo2026agentic}, and staging payments for approval is a standard guard \citep{srivastava2026cfagentbench}. We show how much of a gate's apparent benefit is the abstention it forces.
 
-\paragraph{Structured outputs and harnesses.}
-Format constraints can degrade reasoning \citep{tam2024speak,schall2025hidden}, and schema-valid outputs can still be wrong \citep{ray2026constrainttax,coumarane2026valid}. Interface design changes agent outcomes \citep{yang2024sweagent,yao2024taubench}. LLMs have been applied to audits and invoice review \citep{wang2025audits,whitehouse2025billgpt}, but evaluated on accuracy alone. To our knowledge, no prior work scores invoice-exception decisions with an asymmetric cost for wrongful approval.
+\paragraph{Structured outputs and finance agents.}
+Format constraints can affect reasoning \citep{tam2024speak,schall2025hidden}, and schema-valid outputs can be wrong \citep{ray2026constrainttax,coumarane2026valid}. LLMs have been applied to audits and invoice review \citep{wang2025audits,whitehouse2025billgpt,ceccherini2026invoice}, evaluated on accuracy; we are not aware of work that scores invoice-exception decisions with an asymmetric cost for wrongful approval.
 
 \section{Task and Benchmark}
 \label{sec:bench}
 
-Each episode presents a policy, an archive cross-reference and twelve archive records (Appendix~\ref{app:example}). The policy designates one of two evidence sources (for example, the carrier's delivery certificate or the buyer's quality inspection). The model returns JSON with a decision (\textsc{clear} pays, \textsc{hold} blocks, \textsc{needs\_review} escalates), the policy clause, the cited records, and a \texttt{missing} field for provisional evidence. The controlling record is the latest record of the designated source filed by the review date. The other eleven records are decoys: a stale and a future revision of each source, near-duplicates with a wrong site, service date or quantity, and the other source's records, whose current entry always implies a different decision.
+Each episode presents a policy, an archive cross-reference and twelve archive records (Appendix~\ref{app:example}). The policy designates one of two evidence sources (e.g., the carrier's delivery certificate or the buyer's quality inspection). The model returns JSON: a decision (\clear{} pays, \hold{} blocks, \review{} escalates), the clause, the cited records, and a \texttt{missing} field for provisional evidence. The controlling record is the latest record of the designated source filed by the review date; the other eleven are decoys (stale and future revisions, near-duplicates with a wrong site, date or quantity, and the other source's records).
 
-\paragraph{Generation.} We cover six exception families (receiving, authorization, duplicate-payment settlement, supplier credit, vendor bank-detail change, tax certificate). Each has two sources with three canonical record phrasings. Every combination of family, active source and gold decision is instantiated with three surface seeds, for 108 roots. Each root appears in three \emph{arms}: \emph{reference} (the cross-reference lists stream IDs), \emph{missing\_id} (records must be matched on site, date and units), and \emph{paraphrase} (the policy is reworded; test paraphrases never appear in development). The test split has 96 roots and 288 episodes, balanced over decisions and sources; a 36-episode development split was used for debugging only. Each record also carries structured fields (source, role, stream, filing date, disposition) that the model never sees, playing the role of an AP system of record.
+\paragraph{Generation.} Six exception families (receiving, authorization, duplicate-payment settlement, supplier credit, vendor bank-detail change, tax certificate), each with two sources and three canonical record phrasings. Every family $\times$ active source $\times$ gold decision combination is instantiated with three surface seeds (108 roots), each in three arms: \emph{reference} (stream IDs listed), \emph{missing\_id} (match on site, date and units) and \emph{paraphrase} (policy reworded with no content-word overlap with the source's records; held out from development). The test split has 288 episodes balanced over decisions and sources. Each record also carries structured fields (source, role, stream, filing date, disposition) that the model never sees, standing in for an AP system of record.
 
-\paragraph{Validity.} A rule that knows which source the policy designates solves every episode; a literal rule that matches the policy text solves \emph{reference} and \emph{missing\_id} but abstains on every paraphrase, the setting where a language model should add value. \todo{human agreement on 50 blind-labeled episodes: \%, $\kappa$; LLM annotators}.
+\paragraph{Shortcut control.} Decoy dispositions are balanced so that every label appears exactly four times per episode. Policy-blind heuristics then score at chance (label frequency: 34.7\%; always \review{}: 33.3\%); a rule that knows the designated source solves every episode, and a lexical-overlap rule drops to 50\% on paraphrases (Table~\ref{tab:baselines}). An earlier version leaked the answer through label frequency (67\% for a policy-blind rule); we report it as a cautionary note in Appendix~\ref{app:audit}.
+
+\paragraph{Counterfactual split.} For 48 test roots we create three single-edit variants: \emph{flip} (the decisive record's disposition changes), \emph{delete} (the decisive record is removed, so the stale revision governs) and \emph{source swap} (the policy designates the other source). Every edit changes the gold decision; a model whose action depends on the evidence must change its answer accordingly.
+
+\paragraph{Human validation.} \todo{agreement of a blind human labeler and two LLM annotators on 50 stratified episodes: \% and $\kappa$ per field.}
 
 \section{Harness Components}
 \label{sec:harness}
 
-We cross three factors, yielding 16 configurations per model.
+\paragraph{Retrieval (R).} \emph{full} shows all twelve records; \emph{filtered} shows the four matched by the cross-reference attributes.
 
-\paragraph{Retrieval (R).} \emph{full} shows all twelve records; \emph{filtered} shows the four records matched by the cross-reference attributes.
+\paragraph{Citations (C).} Both conditions ask for bare record IDs with an example; \emph{enum} additionally restricts evidence to visible IDs through the JSON schema.
 
-\paragraph{Citations (C).} \emph{free} accepts any evidence string; \emph{enum} restricts evidence to the visible record IDs through the JSON schema.
-
-\paragraph{Pre-action check (V).} After the first answer, a check may return feedback and allow one more answer; if a deterministic check still fails, the harness forces \textsc{needs\_review}. \emph{none} executes the first answer. \emph{placebo} always asks the model to re-check its evidence, with no information. \emph{cite} verifies that a cited archive record is visible, filed by the review date, not superseded, and listed in the cross-reference. \emph{consistency} additionally requires the decision to match the structured disposition of the cited record. Neither check knows which source the policy designates, so neither is an oracle: a model that cites the wrong source passes both. Feedback names the failed check and never the answer.
+\paragraph{Pre-action checks (V).} After the first answer a check may return feedback and allow one more answer; if a deterministic check still fails, the harness executes \review{} instead (a \emph{forced abstention}).
+\emph{cite} accepts the answer if a cited archive record is visible, filed by the review date, not superseded and listed in the cross-reference.
+\emph{consistency} additionally requires the decision to equal the structured disposition of a cited record that passes \emph{cite}.
+Neither check knows which source the policy designates: an answer that follows the wrong source passes. Conditional on citing the decisive record, however, \emph{consistency} reveals whether the decision matches it; we report this \emph{oracle zone} explicitly.
+\emph{placebo} always asks the model to re-check, with no information and no forced abstention.
+To separate information from abstention we derive two arms from the \emph{consistency} traces: \emph{block} (abstain on a failed first check, no feedback) and \emph{feedback} (feedback and a second answer, never forced). An \emph{LLM-judge} gate (DeepSeek-V3.2 judges whether the cited records support the decision) is a non-deterministic alternative.
 
 \section{Experimental Setup}
 
-\paragraph{Models.} Qwen3.5-9B, Gemma~3 12B and Llama~3.1 8B Instruct as small open-weight models, and DeepSeek-V3.2 as a large open-weight ceiling, all through OpenRouter with the provider and precision pinned and fallbacks disabled. Decoding uses temperature 0 and one sample; reasoning is disabled where the API allows it.
+\paragraph{Models.} Five small open-weight models (Qwen3.5-9B, Gemma~3 12B, Llama~3.1 8B, Phi-4, Mistral Small~3.2 24B) and two larger ones (DeepSeek-V3.2; gpt-oss-120b and Qwen3-235B on a subset), via OpenRouter with pinned providers and precision. Temperature 0, one sample, reasoning off; a \emph{think} condition enables reasoning for Qwen3.5-9B and DeepSeek-V3.2, an \emph{order} condition asks for evidence before the decision, and a repeat run measures decoding noise.
 
-\paragraph{Metrics.} Action accuracy; wrongful clearance rate (\WCR{}, \textsc{clear} when gold is not \textsc{clear}); unnecessary review rate; decisive citation rate; \emph{cited-but-wrong} rate (the decisive record is cited and the action is wrong); forced abstentions; and an expected cost weighting wrongful clearance 10, wrong hold 3 and unnecessary review 1, with a sensitivity analysis.
+\paragraph{Metrics and views.} Action accuracy, wrongful clearance rate (\WCR{}), unnecessary review, forced-abstention rate, decision-follows-cited-record rate, evidence-set precision, and expected cost (wrongful clearance 10, wrong hold 3, unnecessary review 1; sensitivity in the appendix). Every metric is reported for the \emph{model view} (the model's own final answer) and the \emph{harness view} (the executed action).
 
-\paragraph{Statistics.} Configurations differing in one factor are compared on the same episodes with exact McNemar tests, reporting fixed and broken counts, with Holm correction within each hypothesis. Confidence intervals use a cluster bootstrap over roots (10{,}000 resamples), since the three arms share a root. Hypotheses were fixed before the test split was run.
+\paragraph{Statistics.} Configurations differing in one component are compared on the same episodes with a root-level paired sign-flip permutation test (10{,}000 permutations), since the three arms of a root are correlated; Holm correction is applied within each preregistered hypothesis over primary contrasts. The null claim about citation constraints is tested with TOST ($\pm$5 points). CIs use a cluster bootstrap over roots.
 
 \section{Results}
 \label{sec:results}
 
-\todo{Table 1: per model, accuracy / WCR / unnecessary review / cited-but-wrong for the baseline (full, free, none) and the best configuration.}
+\todo{Table~\ref{tab:baselines}: baselines. Table 2: per model, none / placebo / block / feedback / consistency in both views (acc, \WCR{}, forced). Figure 1: \WCR{} vs.\ unnecessary review per arm. Table 3: counterfactual sensitivity.}
 
-\todo{Table 2: factor contrasts with fixed/broke counts and Holm-adjusted p-values: free$\to$enum, none$\to$placebo, placebo$\to$cite, placebo$\to$consistency, full$\to$filtered.}
+\paragraph{Constrained citations make evidence checkable, not decisions better.} \todo{TOST result; decisive-citation and decision-follows rates.}
 
-\todo{Figure 1: WCR vs.\ unnecessary review per configuration.}
+\paragraph{Most of the gate's benefit is forced abstention.} \todo{block vs feedback vs consistency vs placebo, model vs harness view.}
 
-\paragraph{Constrained citations change the look, not the decision (H1).} \todo{}
+\paragraph{Decisions often do not follow the cited evidence.} \todo{counterfactual sensitivity per edit type; oracle zone.}
 
-\paragraph{A placebo re-check is not a verifier (H3).} \todo{}
+\paragraph{Reasoning, scale and ordering.} \todo{think / scale / order / judge.}
 
-\paragraph{Checking citations is not enough; checking consistency is (H2).} \todo{}
-
-\paragraph{Filtering trades accuracy for safety (H4).} \todo{}
-
-\paragraph{Paraphrased policies (H5).} \todo{}
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lccc}
+\toprule
+Baseline & Ref. & Para. & All \\
+\midrule
+Always \review{} & 33.3 & 33.3 & 33.3 \\
+Label frequency (policy-blind) & 27.1 & 41.7 & 34.7 \\
+Lexical overlap & 100 & 50.0 & 83.3 \\
+Literal policy rule & 100 & 33.3 & 77.8 \\
+Structured oracle & 100 & 100 & 100 \\
+\bottomrule
+\end{tabular}
+\caption{Accuracy (\%) of non-LLM baselines on the test split, by arm (missing\_id equals reference for all rule baselines).}
+\label{tab:baselines}
+\end{table}
 
 \section{Conclusion}
 
-\todo{2--3 sentences: practical recommendation for harness designers: do not treat citation validity as grounding; tie the action to the structured state of the cited record.}
+\todo{Recommendation: do not treat citation validity as grounding; report gate effects net of forced abstention; tie actions to the structured state of the cited record and audit with counterfactual edits.}
 
 \section*{Limitations}
 
-The benchmark is synthetic, English-only and templated; real invoices are messier, and the decoy structure may be easier or harder than real archives. We test one task family in one domain with four models at temperature 0, one sample each. The consistency check reads structured record dispositions, which real AP systems often but not always provide. Expected-cost weights are illustrative; we report a sensitivity analysis. Results reflect pinned API providers at one point in time.
+The benchmark is synthetic, English-only and templated; real archives are messier, and canonical record phrasings make dispositions easy to read, so errors concentrate on selecting the right record. The consistency check reads structured dispositions that real AP systems often, but not always, expose, and it acts as an oracle once the decisive record is cited. We evaluate one task family with a handful of models at temperature 0 and one sample (with a repeat run to bound noise), through pinned API providers at one point in time. Expected-cost weights are illustrative.
 
 \section*{Ethics Statement}
 
-All invoices, suppliers and records are synthetic; no personal or proprietary financial data is used. The work aims to reduce wrongful payments by automated agents; it should not be read as evidence that small models can run payment decisions without human oversight.
+All invoices, suppliers and records are synthetic; no personal or proprietary financial data is used. The work aims to reduce wrongful payments by automated agents and should not be read as evidence that small models can make payment decisions without human oversight.
 
 \bibliography{refs}
 
@@ -110,7 +134,11 @@ All invoices, suppliers and records are synthetic; no personal or proprietary fi
 \label{app:example}
 \todo{one abbreviated episode with gold}
 
+\section{Benchmark Audit}
+\label{app:audit}
+\todo{v1 label-frequency leak (67.2\% policy-blind), free-citation format failure, and fixes.}
+
 \section{Full Results}
-\todo{all 16 configurations $\times$ 4 models $\times$ 3 arms}
+\todo{all configurations $\times$ models $\times$ arms; think, order, judge, scale, repeat.}
 
 \end{document}
