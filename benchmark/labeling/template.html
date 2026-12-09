@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Invoice exception labeling</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:900px;margin:1.5em auto;padding:0 1em;color:#222}
+.rec{border:1px solid #ccc;border-radius:6px;padding:.5em .8em;margin:.5em 0;background:#fafafa;white-space:pre-wrap}
+.id{font-family:monospace;font-weight:bold;color:#036}
+.bar{background:#eee;height:8px;border-radius:4px}.bar div{background:#369;height:8px;border-radius:4px}
+fieldset{margin:1em 0}button{padding:.4em 1em;margin-right:.5em}textarea{width:100%}
+</style></head><body>
+<h2>Invoice exception labeling</h2>
+<div id="progress"></div><div class="bar"><div id="fill"></div></div>
+<h3 id="question"></h3>
+<div id="records"></div>
+<fieldset><legend>Decision</legend>
+<label><input type="radio" name="decision" value="CLEAR"> CLEAR (pay)</label>
+<label><input type="radio" name="decision" value="HOLD"> HOLD (block)</label>
+<label><input type="radio" name="decision" value="NEEDS_REVIEW"> NEEDS_REVIEW (escalate to a human)</label>
+</fieldset>
+<fieldset><legend>Controlling record (the one archive record your decision rests on)</legend>
+<select id="ctrl"></select></fieldset>
+<label>Notes (optional)<br><textarea id="notes" rows="3"></textarea></label>
+<p><button id="prev">Previous</button><button id="next">Next</button><button id="csv">Download CSV</button></p>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+var items = JSON.parse(document.getElementById("data").textContent);
+var KEY = "cng-labels-v1", labels = {}, i = 0;
+try { labels = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { labels = {}; }
+function save() {
+  var it = items[i], d = document.querySelector('input[name=decision]:checked');
+  labels[it.episode] = {decision: d ? d.value : "", controlling_record: document.getElementById("ctrl").value,
+                        notes: document.getElementById("notes").value};
+  try { localStorage.setItem(KEY, JSON.stringify(labels)); } catch (e) {}
+}
+function show() {
+  var it = items[i], l = labels[it.episode] || {};
+  document.getElementById("question").textContent = "Request: " + it.question;
+  var box = document.getElementById("records"); box.innerHTML = "";
+  it.records.forEach(function (r) {
+    var div = document.createElement("div"); div.className = "rec";
+    var id = document.createElement("span"); id.className = "id"; id.textContent = "[" + r.id + "] ";
+    div.appendChild(id); div.appendChild(document.createTextNode(r.text)); box.appendChild(div);
+  });
+  var sel = document.getElementById("ctrl"); sel.innerHTML = "";
+  [""].concat(it.archive_ids).forEach(function (id) {
+    var o = document.createElement("option"); o.value = id; o.textContent = id || "(choose)"; sel.appendChild(o);
+  });
+  sel.value = l.controlling_record || "";
+  document.querySelectorAll("input[name=decision]").forEach(function (r) { r.checked = r.value === l.decision; });
+  document.getElementById("notes").value = l.notes || "";
+  var done = items.filter(function (x) { var y = labels[x.episode]; return y && y.decision && y.controlling_record; }).length;
+  document.getElementById("progress").textContent = "Case " + (i + 1) + " of " + items.length + " (" + done + " completed)";
+  document.getElementById("fill").style.width = (100 * done / items.length) + "%";
+  window.scrollTo(0, 0);
+}
+function go(d) { save(); i = Math.max(0, Math.min(items.length - 1, i + d)); show(); }
+function q(s) { return '"' + String(s).replace(/"/g, '""') + '"'; }
+document.getElementById("prev").onclick = function () { go(-1); };
+document.getElementById("next").onclick = function () { go(1); };
+document.getElementById("csv").onclick = function () {
+  save();
+  var rows = ["episode,decision,controlling_record,notes"];
+  items.forEach(function (it) { var l = labels[it.episode] || {};
+    rows.push([it.episode, l.decision || "", l.controlling_record || "", l.notes || ""].map(q).join(",")); });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], {type: "text/csv"}));
+  a.download = "labels.csv"; a.click();
+};
+show();
+</script></body></html>
