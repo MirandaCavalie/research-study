@@ -9,7 +9,7 @@ source of the paper's Method section. Change it only with a dated note at the bo
 Which harness components make small open-weight models *decide* on evidence, and which
 only make their output *look* grounded?
 
-Motivating pilot (v5, 108 episodes): 40 of 71 wrong decisions still cited the decisive
+Motivating pilot (v5, 36 episodes × 3 models = 108 runs): 40 of 71 wrong decisions still cited the decisive
 record (Gemma 18/24). Constraining citations to visible IDs changed zero decisions
 (37/108 correct, 33 wrongful clearances before and after).
 
