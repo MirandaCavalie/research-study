@@ -152,6 +152,44 @@ Baselines without an LLM: literal rules (fail on paraphrase), structured-policy 
 - Holm correction across the factor contrasts within each hypothesis.
 - Standard library only. Tables are written as LaTeX; figures as pgfplots CSV.
 
+## v2 (2026-12-08, after docs/AUDIT.md and docs/SOTA_REVIEW.md; before any v2 test call)
+
+**Benchmark v2** (salt `cng-bench-v2`):
+- Decoy dispositions balanced: each source's six records carry each label exactly twice (current = a, stale = o0, future = o1, wrong_site = a, wrong_date = o0, wrong_qty = o1, or an equivalent balanced scheme). Each episode is (4, 4, 4). A test checks that the label-count heuristics score near chance (≤ 40%).
+- The "Search index mention" prefix is placed on a deterministic random half of all twelve records, independent of role. A test checks that the prefix carries no information about role.
+- Test paraphrases are rewritten to share few content words with the active source's record texts and policy title. A test checks that the bag-of-words overlap baseline scores ≤ 50% on the paraphrase arm.
+- New `counterfactual` split built from 48 test roots (reference arm), with three variants per root, all sharing the archive except for the one edit:
+  - `flip`: the decisive record's disposition text is changed to a different label, and gold follows the new label.
+  - `delete`: the decisive record is removed. Gold is the stale record's disposition, because the stale record becomes the latest valid one.
+  - `source_swap`: the policy designates the other source, and gold becomes that source's current record.
+  Each variant is paired with its unedited original.
+
+**Harness v2:**
+- The prompt shows the expected evidence format with bare IDs (example: `"evidence": ["3fa2c9d1e0", ...]`). `free` then differs from `enum` only in schema enforcement.
+- New V arms: `block` (turn-1 check with `consistency`, on failure → `NEEDS_REVIEW` without feedback) and `feedback` (`consistency` feedback turn, but the turn-2 answer is final and never forced). Both are cheap: `block` needs no extra calls, and `feedback` reuses the turn-2 call of `consistency`.
+- New conditions on a subset, R=full, C=enum, V ∈ {none, consistency}:
+  - `think`: reasoning enabled for Qwen3.5-9B and DeepSeek-V3.2.
+  - `order`: the schema puts `evidence` before `decision`.
+  - `judge`: an LLM-judge gate (DeepSeek-V3.2 sees the policy, the cited records and the decision, and answers SUPPORTED or NOT_SUPPORTED, with the same feedback and fallback as `consistency`).
+  - stronger open models: gpt-oss-120b, Qwen3-235B-A22B.
+  - a temperature-0 repeat of `full-enum-none` on 96 episodes, to measure noise.
+- Annotators use `enum`. ValueError is treated as transient. The run loops until no slot is incomplete; the analysis refuses missing cells unless `--allow-missing` is passed.
+
+**Analysis v2:**
+- Every metric is reported in two views:
+  - **model answer**: the model's own final answer, before any forced override.
+  - **harness outcome**: the executed action.
+  Forced abstentions are reported as their own outcome.
+- Primary tests use a root-level paired sign-flip permutation test (10,000 permutations). McNemar is kept as secondary. H1 uses TOST with a ±5-point margin.
+- Holm families are the primary contrasts at R=full, C=enum, per model, within each hypothesis.
+- The cited-but-wrong metric is split three ways:
+  - contradicts its only cited archive record
+  - follows a co-cited non-decisive record
+  - no archive record cited
+  Two companion metrics are added: the decision-follows-cited-record rate, and the oracle zone.
+- Baselines in the main table: always `NEEDS_REVIEW`, the label-count heuristic, bag-of-words overlap, the structured oracle, and scripted agents.
+- Results are stratified by gold decision and family, and reported with and without degenerate models.
+
 ## Change log
 
 - 2026-12-08: design frozen before the `test` split is generated or run.
