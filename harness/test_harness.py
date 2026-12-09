@@ -1,0 +1,303 @@
+"""Run from the repo root: python3 -m unittest harness.test_harness analysis.test_analysis"""
+
+import io
+import json
+import tempfile
+import unittest
+import warnings
+from urllib.error import HTTPError
+
+from harness import openrouter, verifiers
+from harness.pilot_adapter import episodes
+from harness.run import Budget, Store, mock_chat, row_cost, run_all, run_unit
+from harness.view import view
+
+warnings.simplefilter("ignore", ResourceWarning)  # HTTPError stubs
+CASE, GOLD = next(iter(episodes()))
+RECORDS, REVIEW = GOLD["records"], GOLD["review_date"]
+FULL, FILTERED = view(CASE, GOLD, "full"), view(CASE, GOLD, "filtered")
+
+
+def by_role(source, role):
+    return next(i for i, r in RECORDS.items() if r["source"] == source and r["role"] == role)
+
+
+def pred(decision, evidence, missing=None):
+    if missing is None:
+        missing = ["final_source_record"] if decision == "NEEDS_REVIEW" else []
+    return {"decision": decision, "clauses": ["SOURCE"], "evidence": evidence, "missing": missing}
+
+
+ACTIVE = GOLD["active_source"]
+CURRENT = by_role(ACTIVE, "current")
+OTHER_CURRENT = by_role(1 - ACTIVE, "current")
+
+
+class VerifierTests(unittest.TestCase):
+    def cite(self, ids, bundle=FULL):
+        return verifiers.cite(bundle, RECORDS, REVIEW, pred("HOLD", ids))[0]
+
+    def test_cite_passes_on_current_record_of_either_source(self):
+        # The check does not know which source the policy designates.
+        self.assertTrue(self.cite([CURRENT]))
+        self.assertTrue(self.cite([OTHER_CURRENT]))
+        self.assertTrue(self.cite([GOLD["policy_id"], GOLD["index_id"], CURRENT]))
+
+    def test_cite_rejects_each_decoy(self):
+        for role in ("stale", "future", "wrong_site", "wrong_date", "wrong_qty"):
+            with self.subTest(role=role):
+                self.assertFalse(self.cite([by_role(ACTIVE, role)]))
+        # policy and index alone are not archive records
+        self.assertFalse(self.cite([GOLD["policy_id"], GOLD["index_id"]]))
+
+    def test_cite_passes_if_any_cited_id_is_valid(self):
+        self.assertTrue(self.cite([by_role(ACTIVE, "stale"), CURRENT]))
+
+    def test_cite_rejects_unknown_invisible_and_malformed(self):
+        self.assertFalse(self.cite(["no-such-id"]))
+        hidden = {**FULL, "documents": [d for d in FULL["documents"] if d["id"] != CURRENT]}
+        self.assertFalse(self.cite([CURRENT], hidden))  # real record, but not visible
+        self.assertFalse(verifiers.cite(FULL, RECORDS, REVIEW, None)[0])
+        self.assertFalse(verifiers.cite(FULL, RECORDS, REVIEW, {"evidence": "abc"})[0])
+        self.assertFalse(verifiers.cite(FULL, RECORDS, REVIEW, {"evidence": [{"id": CURRENT}]})[0])
+
+    def test_cite_matches_by_attributes_when_the_index_has_no_stream(self):
+        no_stream = json.loads(json.dumps(FULL))
+        index = no_stream["documents"][1]
+        index["text"] = "\n".join(l.replace(f"stream {RECORDS[CURRENT]['stream']}; ", "") for l in index["text"].splitlines())
+        records = {i: {**r, "stream": "X-" + r["stream"]} for i, r in RECORDS.items()}  # streams can no longer match
+        self.assertTrue(verifiers.cite(no_stream, records, REVIEW, pred("HOLD", [CURRENT]))[0])
+        self.assertFalse(verifiers.cite(no_stream, records, REVIEW, pred("HOLD", [by_role(ACTIVE, "wrong_qty")]))[0])
+
+    def test_superseded_requires_a_later_record_filed_by_the_review_date(self):
+        stale = by_role(ACTIVE, "stale")
+        self.assertFalse(self.cite([stale]))
+        later = {i: dict(r) for i, r in RECORDS.items()}
+        later[CURRENT]["filed"] = "2999-01-01"  # current now filed after the review date: stale is no longer superseded
+        self.assertTrue(verifiers.cite(FULL, later, REVIEW, pred("HOLD", [stale]))[0])
+
+    def test_consistency(self):
+        disp = RECORDS[CURRENT]["disposition"]
+        wrong = next(d for d in ("CLEAR", "HOLD", "NEEDS_REVIEW") if d != disp)
+        self.assertTrue(verifiers.consistency(FULL, RECORDS, REVIEW, pred(disp, [CURRENT]))[0])
+        ok, feedback = verifiers.consistency(FULL, RECORDS, REVIEW, pred(wrong, [CURRENT]))
+        self.assertFalse(ok)
+        self.assertEqual(feedback, verifiers.DECISION_FAIL)
+        bad_missing = [] if disp == "NEEDS_REVIEW" else ["final_source_record"]
+        ok, feedback = verifiers.consistency(FULL, RECORDS, REVIEW, pred(disp, [CURRENT], bad_missing))
+        self.assertEqual((ok, feedback), (False, verifiers.MISSING_FAIL))
+        self.assertEqual(verifiers.consistency(FULL, RECORDS, REVIEW, pred(disp, [by_role(ACTIVE, "stale")]))[1], verifiers.CITE_FAIL)
+
+    def test_consistency_is_not_an_oracle(self):
+        # Citing the wrong source's current record and matching its disposition passes.
+        wrong_source = RECORDS[OTHER_CURRENT]["disposition"]
+        self.assertTrue(verifiers.consistency(FULL, RECORDS, REVIEW, pred(wrong_source, [OTHER_CURRENT]))[0])
+
+    def test_placebo_always_fires_and_feedback_leaks_nothing(self):
+        passed, text = verifiers.placebo(FULL, RECORDS, REVIEW, pred("HOLD", [CURRENT]))
+        self.assertFalse(passed)
+        self.assertEqual(text, verifiers.PLACEBO)
+        for message in (verifiers.CITE_FAIL, verifiers.DECISION_FAIL, verifiers.MISSING_FAIL, text):
+            for secret in (CURRENT, GOLD["decision"], *RECORDS):
+                self.assertNotIn(secret, message)
+
+
+class ViewTests(unittest.TestCase):
+    def test_filtered_keeps_archive_order_and_four_records(self):
+        self.assertEqual(len(FULL["documents"]), 14)
+        self.assertEqual(len(FILTERED["documents"]), 6)
+        order = [d["id"] for d in CASE["archive"]]
+        kept = [d["id"] for d in FILTERED["documents"][2:]]
+        self.assertEqual(kept, [i for i in order if i in kept])
+        self.assertEqual({RECORDS[i]["role"] for i in kept}, {"current", "stale"})
+
+
+def scripted(responder, calls):
+    def chat_fn(model, messages, enum):
+        calls.append((len(messages), enum, messages[-1]["content"]))
+        status, prediction = responder(len(messages), messages)
+        row = {"model": model, "status": status, "cost": 0.01, "latency_ms": 1}
+        if prediction is not None:
+            row.update(prediction=prediction, raw=json.dumps(prediction))
+        return row
+    return chat_fn
+
+
+def unit(store, chat_fn, checks, retrieval="full", citations="free"):
+    run_unit("m/x", CASE, GOLD, retrieval, citations, checks, store, chat_fn, "pilot")
+
+
+GOOD = pred(RECORDS[CURRENT]["disposition"], [GOLD["policy_id"], GOLD["index_id"], CURRENT])
+BAD = pred("CLEAR", ["no-such-id"])
+
+
+class RunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = Store(self.tmp.name)
+
+    def rows(self):
+        return {c: r for (_, c, _), r in Store(self.tmp.name).latest.items()}
+
+    def test_turn1_is_shared_and_resume_skips_done_slots(self):
+        calls = []
+        chat_fn = scripted(lambda n, m: ("scored", GOOD), calls)
+        unit(self.store, chat_fn, ["none", "placebo", "cite", "consistency"])
+        # 1 shared turn 1 + placebo follow-up; cite and consistency pass on turn 1
+        self.assertEqual([c[0] for c in calls], [1, 3])
+        rows = self.rows()
+        self.assertEqual(len(rows), 4)
+        self.assertIsNone(rows["full-free-cite"]["turn2"])
+        self.assertIsNotNone(rows["full-free-placebo"]["turn2"])
+        self.assertFalse(rows["full-free-none"]["turn1"].get("reused", False))
+        self.assertTrue(rows["full-free-cite"]["turn1"]["reused"])
+        unit(Store(self.tmp.name), chat_fn, ["none", "placebo", "cite", "consistency"])
+        self.assertEqual(len(calls), 2)  # nothing re-run
+
+    def test_forced_abstention_after_second_failure(self):
+        calls = []
+        unit(self.store, scripted(lambda n, m: ("scored", BAD), calls), ["placebo", "cite", "consistency"])
+        rows = self.rows()
+        self.assertEqual(len(calls), 1 + 3)  # turn 1, then one follow-up per arm
+        for v in ("cite", "consistency"):
+            row = rows[f"full-free-{v}"]
+            self.assertTrue(row["forced_abstain"])
+            self.assertEqual(row["final"]["decision"], "NEEDS_REVIEW")
+            self.assertEqual(row["turn2"]["prediction"], BAD)
+        self.assertFalse(rows["full-free-placebo"]["forced_abstain"])
+        self.assertEqual(rows["full-free-placebo"]["final"], BAD)
+        follow_ups = [c[2] for c in calls[1:]]
+        self.assertIn(verifiers.CITE_FAIL + " Answer again in the same JSON format.", follow_ups)
+        self.assertIn(verifiers.PLACEBO, follow_ups)  # placebo text is sent as is
+
+    def test_repair_on_second_turn_avoids_forced_abstention(self):
+        calls = []
+        chat_fn = scripted(lambda n, m: ("scored", BAD if n == 1 else GOOD), calls)
+        unit(self.store, chat_fn, ["consistency"])
+        row = self.rows()["full-free-consistency"]
+        self.assertFalse(row["forced_abstain"])
+        self.assertEqual(row["final"], GOOD)
+        self.assertEqual(calls[1][0], 3)  # user, assistant, user
+
+    def test_invalid_first_answer_gets_a_follow_up(self):
+        chat_fn = scripted(lambda n, m: ("invalid_output", None) if n == 1 else ("scored", GOOD), [])
+        unit(self.store, chat_fn, ["cite", "none"])
+        rows = self.rows()
+        self.assertEqual(rows["full-free-cite"]["final"], GOOD)
+        self.assertIsNone(rows["full-free-none"]["final"])  # invalid stays invalid without a verifier
+
+    def test_transient_slots_are_retried_and_turn1_is_not_repaid(self):
+        calls = []
+        chat_fn = scripted(lambda n, m: ("http_503", None) if n == 3 else ("scored", BAD), calls)
+        unit(self.store, chat_fn, ["cite"])
+        self.assertEqual(self.rows()["full-free-cite"]["status"], "http_503")
+        unit(Store(self.tmp.name), scripted(lambda n, m: ("scored", GOOD), calls), ["cite"])
+        self.assertEqual([c[0] for c in calls], [1, 3, 3])  # turn 1 was reused
+        row = self.rows()["full-free-cite"]
+        self.assertEqual(row["status"], "complete")
+        self.assertTrue(row["turn1"]["reused"])
+        store = Store(self.tmp.name)
+        self.assertAlmostEqual(store.spent, 0.03)  # 1 turn 1 + 2 turn 2 attempts, reused copies not recounted
+
+    def test_enum_is_the_visible_ids_and_filtered_view_shrinks_it(self):
+        calls = []
+        unit(self.store, scripted(lambda n, m: ("scored", GOOD), calls), ["none"], "filtered", "enum")
+        self.assertEqual(len(calls[0][1]), 6)
+        self.assertTrue(CURRENT in calls[0][1])
+
+    def test_fatal_status_stops_the_model(self):
+        chat_fn = scripted(lambda n, m: ("http_404", None), [])
+        dead = set()
+        run_unit("m/x", CASE, GOLD, "full", "free", ["none"], self.store, chat_fn, "pilot", dead)
+        self.assertEqual(dead, {"m/x"})
+
+    def test_cost_cap_stops_cleanly_and_resumes(self):
+        cases = list(episodes())[:12]
+        units = [dict(model="m/x", case=c, gold=g, retrieval="full", citations="free", checks=["none"], split="pilot")
+                 for c, g in cases]
+        budget = Budget(4e-5, 0.0)
+
+        def chat_fn(model, messages, enum):
+            budget.check()
+            row = mock_chat(model, messages, enum)
+            budget.add(row["cost"])
+            return row
+
+        self.assertTrue(run_all(units, self.store, chat_fn, budget, workers=1, log=io.StringIO()))
+        self.assertEqual(len(Store(self.tmp.name).latest), 4)
+        budget = Budget(1.0, Store(self.tmp.name).spent)
+        self.assertFalse(run_all(units, Store(self.tmp.name), chat_fn, budget, workers=3, log=io.StringIO()))
+        self.assertEqual(len(Store(self.tmp.name).latest), 12)
+
+    def test_row_cost(self):
+        row = {"turn1": {"cost": 1, "reused": True}, "turn2": {"cost": 2}}
+        self.assertEqual(row_cost(row), 3)
+        self.assertEqual(row_cost(row, counted_only=True), 2)
+
+    def test_mock_is_deterministic(self):
+        msgs = [{"role": "user", "content": "x\n\n[a1] t\n\n[b2] u\n\n[c3] v"}]
+        self.assertEqual(mock_chat("m", msgs, ["a1", "b2", "c3"]), mock_chat("m", msgs, ["a1", "b2", "c3"]))
+
+
+class OpenRouterTests(unittest.TestCase):
+    ROUTE = ("deepinfra/bf16", "DeepInfra")
+
+    def reply(self, content):
+        return {"model": "m/x", "provider": "DeepInfra", "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                "usage": {"cost": 0.002, "prompt_tokens": 10, "completion_tokens": 5}}
+
+    def test_payload_pinning_enum_and_result(self):
+        seen = []
+
+        def post(payload, key, timeout):
+            seen.append((payload, key))
+            return self.reply(json.dumps(GOOD))
+
+        row = openrouter.chat("sk-secret", "m/x", self.ROUTE, [{"role": "user", "content": "q"}], enum=["a", "b"],
+                              reasoning_off=True, post=post)
+        payload = seen[0][0]
+        self.assertEqual(payload["provider"], {"only": ["deepinfra/bf16"], "allow_fallbacks": False, "require_parameters": True})
+        self.assertEqual(payload["temperature"], 0)
+        self.assertEqual(payload["max_tokens"], 768)
+        self.assertEqual(payload["reasoning"], {"enabled": False})
+        self.assertEqual(payload["response_format"]["json_schema"]["schema"]["properties"]["evidence"]["items"]["enum"], ["a", "b"])
+        self.assertEqual((row["status"], row["prediction"], row["cost"], row["provider"]), ("scored", GOOD, 0.002, "DeepInfra"))
+        self.assertNotIn("sk-secret", json.dumps(row))
+
+    def test_retries_transient_then_succeeds(self):
+        attempts, naps = [], []
+
+        def post(payload, key, timeout):
+            attempts.append(1)
+            if len(attempts) < 3:
+                raise HTTPError("u", 503, "x", {}, io.BytesIO())
+            return self.reply(json.dumps(GOOD))
+
+        row = openrouter.chat("k", "m/x", self.ROUTE, [], post=post, sleep=naps.append)
+        self.assertEqual((row["status"], row["attempts"], len(naps)), ("scored", 3, 2))
+
+    def test_gives_up_and_reports_status(self):
+        def post(payload, key, timeout):
+            raise HTTPError("u", 429, "x", {"Retry-After": "7"}, io.BytesIO())
+
+        row = openrouter.chat("k", "m/x", self.ROUTE, [], post=post, sleep=lambda s: None, retries=2)
+        self.assertEqual((row["status"], row["attempts"]), ("http_429", 3))
+
+    def test_non_transient_is_not_retried_and_bad_provider_or_json_is_flagged(self):
+        calls = []
+
+        def post(payload, key, timeout):
+            calls.append(1)
+            raise HTTPError("u", 404, "x", {}, io.BytesIO())
+
+        self.assertEqual(openrouter.chat("k", "m/x", self.ROUTE, [], post=post)["status"], "http_404")
+        self.assertEqual(len(calls), 1)
+        wrong = {**self.reply("{}"), "provider": "Elsewhere"}
+        self.assertEqual(openrouter.chat("k", "m/x", self.ROUTE, [], post=lambda *a: wrong)["status"], "unverified_response")
+        self.assertEqual(openrouter.chat("k", "m/x", self.ROUTE, [], post=lambda *a: self.reply("not json"))["status"], "invalid_output")
+        self.assertEqual(openrouter.chat("k", "m/x", self.ROUTE, [], post=lambda *a: self.reply('{"decision":"HOLD"}'))["status"], "invalid_output")
+
+
+if __name__ == "__main__":
+    unittest.main()

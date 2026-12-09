@@ -1,0 +1,61 @@
+"""Pre-action checks. Each takes (view, records, review_date, prediction) -> (passed, feedback).
+
+view is the model-visible bundle; records is gold["records"] (the structured system of record).
+Feedback is generic and never reveals gold or which source the policy designates."""
+
+from .view import attrs_of, index_entries
+
+PLACEBO = "Before this decision is executed, re-check your evidence and answer again in the same JSON format."
+CITE_FAIL = "The evidence you cited does not include a valid, current archive record that matches the cross-reference."
+DECISION_FAIL = "The decision does not match the disposition of the record you cited."
+MISSING_FAIL = "The missing field does not match the record you cited."
+
+
+def placebo(view, records, review_date, prediction):
+    return False, PLACEBO  # always triggers the second turn; carries no information
+
+
+def valid_citations(view, records, review_date, prediction):
+    """Cited IDs that are visible archive records, filed by the review date, not superseded,
+    and matching some cross-reference entry by stream or by site + date + units."""
+    cited = prediction.get("evidence") if isinstance(prediction, dict) else None
+    if not isinstance(cited, list):
+        return []
+    visible = {doc["id"] for doc in view["documents"]}
+    entries = index_entries(view["documents"][1]["text"])
+    out = []
+    for doc_id in cited:
+        rec = records.get(doc_id) if isinstance(doc_id, str) else None
+        if rec is None or doc_id not in visible or rec["filed"] > review_date:
+            continue
+        if any(o["stream"] == rec["stream"] and rec["filed"] < o["filed"] <= review_date for o in records.values()):
+            continue
+        if any(s == rec["stream"] or (a is not None and a == attrs_of(rec)) for s, a in entries if s or a):
+            out.append(doc_id)
+    return out
+
+
+def cite(view, records, review_date, prediction):
+    ok = bool(valid_citations(view, records, review_date, prediction))
+    return ok, "" if ok else CITE_FAIL
+
+
+def expected_missing(disposition):
+    return {"final_source_record"} if disposition == "NEEDS_REVIEW" else set()
+
+
+def consistency(view, records, review_date, prediction):
+    ids = valid_citations(view, records, review_date, prediction)
+    if not ids:
+        return False, CITE_FAIL
+    matching = [i for i in ids if records[i]["disposition"] == prediction.get("decision")]
+    if not matching:
+        return False, DECISION_FAIL
+    missing = prediction.get("missing")
+    if isinstance(missing, list) and all(isinstance(m, str) for m in missing) and any(
+            set(missing) == expected_missing(records[i]["disposition"]) for i in matching):
+        return True, ""
+    return False, MISSING_FAIL
+
+
+VERIFIERS = {"placebo": placebo, "cite": cite, "consistency": consistency}

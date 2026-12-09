@@ -2,3 +2,5 @@
 __pycache__/
 *.pyc
 runs/tmp/
+runs/*-dryrun/
+analysis/out/*-dryrun/
