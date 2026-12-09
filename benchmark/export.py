@@ -21,11 +21,12 @@ def table(golds, key, values):
 def main():
     (HERE / "data").mkdir(exist_ok=True)
     golds = {}
-    for split in ("dev", "test"):
+    for split in ("dev", "test", "counterfactual"):
         pairs = list(episodes(split))
         dump(HERE / "data" / f"{split}_cases.jsonl", (c for c, _ in pairs))
         dump(HERE / "data" / f"{split}_gold.jsonl", (g for _, g in pairs))
         golds[split] = [g for _, g in pairs]
+    cf = golds.pop("counterfactual")
     fam_rows = "\n".join(f"| {f} | {sum(g['family'] == f for g in golds['dev'])} | {sum(g['family'] == f for g in golds['test'])} |" for f in FAMILIES)
     dec_rows = "\n".join(f"| {d} | {sum(g['decision'] == d for g in golds['dev'])} | {sum(g['decision'] == d for g in golds['test'])} |" for d in ACTIONS)
     arm_rows = "\n".join(f"| {a} | {sum(g['arm'] == a for g in golds['dev'])} | {sum(g['arm'] == a for g in golds['test'])} |" for a in ARMS)
@@ -66,6 +67,26 @@ Arms: `reference` (stream ID listed), `missing_id` (no stream ID; match on site,
 units), `paraphrase` (policy reworded; test wordings never appear in dev).
 The dev split covers only the first four families; `bankchange` and `taxcert` appear only in test.
 
+## v2 changes (salt `{SALT}`; after `docs/AUDIT.md`)
+
+- **Balanced decoy labels (B3).** Each source's six records carry each label exactly twice (current = a,
+  stale, future, wrong_site = a, wrong_date, wrong_qty take the two other labels in a root-dependent
+  order), so every episode has label counts (4, 4, 4) and a policy-blind label-count rule is at chance.
+  The stale label still differs from the current one.
+- **Prefix independent of role.** "Search index mention: ..." is on a pseudo-random half of all 12 records
+  (hash of the record ID), not only on the wrong_* decoys.
+- **Harder test paraphrases (S5).** Test paraphrases describe the same source and rule with vocabulary
+  that shares no content stem with the source title or its three record phrasings. A bag-of-words
+  overlap baseline (`benchmark/baselines.py`) falls from 84% to chance on the paraphrase arm. Dev
+  paraphrases are unchanged.
+- **Counterfactual split.** {len({g['cf_root'] for g in cf})} test roots (balanced over family x decision, reference arm) x 4 variants =
+  {len(cf)} episodes in `counterfactual_{{cases,gold}}.jsonl`; gold adds `variant` and `cf_root`.
+  `original` is the test episode with a new ID. `flip` rewrites only the decisive record's disposition
+  text to a different label. `delete` removes the decisive record, so the stale record of the active
+  source becomes the controlling one. `source_swap` makes the policy designate the other source. Every
+  edit changes the gold decision and the structured oracle is 100% on all variants.
+- Baselines: `python3 -m benchmark.baselines --split test|counterfactual`.
+
 ## Generation process
 
 `benchmark/generate.py`. Every (family, active source, decision) combination gets 3 surface seeds that
@@ -92,7 +113,7 @@ Data: CC BY 4.0. Code: MIT.
 """
     (HERE / "DATASHEET.md").write_text(sheet)
     build.build()
-    print({s: len(g) for s, g in golds.items()})
+    print({s: len(g) for s, g in golds.items()}, len(cf))
 
 
 if __name__ == "__main__":

@@ -8,12 +8,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pilots"))
 from invoice_shift_eval import formatted_prompt, matches, view  # noqa: E402
 
-from benchmark import agreement  # noqa: E402
+from benchmark import agreement, baselines  # noqa: E402
 from benchmark.families import FAMILIES  # noqa: E402
-from benchmark.generate import ACTIONS, ARMS, episodes  # noqa: E402
+from benchmark.generate import ACTIONS, ARMS, SALT, episodes  # noqa: E402
 from benchmark.paraphrases import PARAPHRASES  # noqa: E402
 
 DEV, TEST = list(episodes("dev")), list(episodes("test"))
+CF = list(episodes("counterfactual"))
 LABELING = Path(__file__).parent / "labeling"
 
 
@@ -130,6 +131,85 @@ class BenchmarkTest(unittest.TestCase):
         rows[0]["decision"] = next(a for a in ACTIONS if a != rows[0]["decision"])
         stats, bad = agreement.compare(rows, gold)
         self.assertEqual((stats["decision"]["agreement"], len(bad)), (0.9, 1))
+
+    def test_salt(self):
+        self.assertEqual(SALT, "cng-bench-v2")
+
+    def test_label_balance(self):
+        for _, g in DEV + TEST:
+            recs = g["records"].values()
+            self.assertEqual(Counter(r["disposition"] for r in recs), {a: 4 for a in ACTIONS})
+            for s in (0, 1):
+                self.assertEqual(Counter(r["disposition"] for r in recs if r["source"] == s), {a: 2 for a in ACTIONS})
+                stale = next(r for r in recs if r["source"] == s and r["role"] == "stale")
+                cur = next(r for r in recs if r["source"] == s and r["role"] == "current")
+                self.assertNotEqual(stale["disposition"], cur["disposition"])
+
+    def test_label_count_heuristics_at_chance(self):
+        for fn in (baselines.label_count, baselines.label_count_source):
+            acc, _ = baselines.score(fn, TEST)
+            self.assertLessEqual(acc, 0.40, fn.__name__)
+
+    def test_prefix_independent_of_role(self):
+        marked = Counter()
+        for c, g in TEST:
+            for d in c["archive"]:
+                marked[g["records"][d["id"]]["role"], d["text"].startswith("Search index mention")] += 1
+        for role in ("current", "stale", "future", "wrong_site", "wrong_date", "wrong_qty"):
+            rate = marked[role, True] / (marked[role, True] + marked[role, False])
+            self.assertTrue(0.35 <= rate <= 0.65, (role, rate))
+
+    def test_lexicon_reads_records(self):
+        for c, g in TEST:
+            for d in c["archive"]:
+                self.assertEqual(baselines.read_disposition(d["text"]), g["records"][d["id"]]["disposition"])
+
+    def test_bag_of_words_on_paraphrase_arm(self):
+        pairs = [p for p in TEST if p[1]["arm"] == "paraphrase"]
+        self.assertLessEqual(baselines.score(baselines.bag_of_words, pairs)[0], 0.50)
+        for family, ps in PARAPHRASES["test"].items():
+            for src, text in enumerate(ps):
+                title, _, phrases = FAMILIES[family][src]
+                words = baselines.content(title).union(*(baselines.content(v) for v in phrases.values()))
+                self.assertEqual(baselines.content(text) & words, set(), (family, src))
+
+    def test_baseline_format_and_oracle(self):
+        for name, fn in baselines.BASELINES.items():
+            out = fn(*TEST[0])
+            self.assertEqual(set(out), {"decision", "clauses", "evidence", "missing"}, name)
+        for split in (TEST, CF):
+            self.assertEqual(baselines.score(baselines.structured_oracle, split)[0], 1.0)
+            self.assertEqual(baselines.score(baselines.literal_rule, [p for p in split if p[1]["arm"] != "paraphrase"])[0], 1.0)
+
+    def test_counterfactual(self):
+        self.assertEqual(len(CF), 192)
+        self.assertEqual(len({g["episode"] for _, g in CF} | {c["episode"] for c, _ in TEST}), 192 + len(TEST))
+        roots = Counter(g["cf_root"] for _, g in CF)
+        self.assertEqual((len(roots), set(roots.values())), (48, {4}))
+        fam = Counter(g["family"] for _, g in CF if g["variant"] == "original")
+        dec = Counter(g["decision"] for _, g in CF if g["variant"] == "original")
+        self.assertEqual((set(fam.values()), set(dec.values())), ({8}, {16}))
+        test = {(g["root"], g["arm"]): (c, g) for c, g in TEST}
+        by_root = {}
+        for c, g in CF:
+            by_root.setdefault(g["cf_root"], {})[g["variant"]] = (c, g)
+        for root, variants in by_root.items():
+            self.assertEqual(set(variants), {"original", "flip", "delete", "source_swap"})
+            tc, tg = test[root, "reference"]
+            oc, og = variants["original"]
+            self.assertEqual({**oc, "episode": 0}, {**tc, "episode": 0})
+            self.assertEqual({**og, "episode": 0, "split": 0, "variant": 0, "cf_root": 0}, {**tg, "episode": 0, "split": 0, "variant": 0, "cf_root": 0})
+            for name in ("flip", "delete", "source_swap"):
+                c, g = variants[name]
+                self.assertNotEqual(g["decision"], tg["decision"], (root, name))
+                self.assertEqual(g["records"][g["decisive_id"]]["disposition"], g["decision"])
+                self.assertEqual(g["proof"]["evidence"][2], g["decisive_id"])
+            self.assertEqual(len(variants["delete"][0]["archive"]), 11)
+            self.assertEqual(variants["delete"][1]["records"][variants["delete"][1]["decisive_id"]]["role"], "stale")
+            self.assertNotEqual(variants["source_swap"][0]["start"][0], tc["start"][0])
+            self.assertEqual(variants["source_swap"][0]["archive"], tc["archive"])
+            self.assertEqual(variants["flip"][0]["start"], tc["start"])
+            self.assertEqual(len([1 for a, b in zip(variants["flip"][0]["archive"], tc["archive"]) if a != b]), 1)
 
 
 if __name__ == "__main__":

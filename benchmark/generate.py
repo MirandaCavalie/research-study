@@ -1,12 +1,13 @@
 """Cited-but-Not-Grounded benchmark generator. See docs/DESIGN.md ("Benchmark")."""
 
+from copy import deepcopy
 from datetime import date, timedelta
 from hashlib import sha256
 
 from benchmark.families import CLAUSE, FAMILIES
 from benchmark.paraphrases import PARAPHRASES
 
-SALT = "cng-bench-v1"
+SALT = "cng-bench-v2"
 ACTIONS = ("CLEAR", "HOLD", "NEEDS_REVIEW")
 ARMS = ("reference", "missing_id", "paraphrase")
 ROLES = ("current", "stale", "future", "wrong_site", "wrong_date", "wrong_qty")
@@ -27,6 +28,11 @@ def opaque(root, key):
 def draw(root, key, lo, hi):
     """Deterministic integer in [lo, hi)."""
     return lo + int(sha256(f"{SALT}:draw:{root}:{key}".encode()).hexdigest(), 16) % (hi - lo)
+
+
+def prefixed(rec_id):
+    """Deterministic pseudo-random half of all records, independent of role."""
+    return sha256(f"{SALT}:prefix:{rec_id}".encode()).digest()[0] % 2 == 0
 
 
 def attributes_text(site, day, units):
@@ -75,22 +81,23 @@ def build_root(split, root, family, active, decision):
         units = draw(root, f"units{branch}", 12, 80)
         manifest.append((title, stream, (site, day, units)))
         actual = decision if branch == active else ACTIONS[(ACTIONS.index(decision) + 1 + parity) % 3]
-        other = [a for a in ACTIONS if a != actual]
+        o0, o1 = [a for a in ACTIONS if a != actual][::1 - 2 * parity]  # each label exactly twice per source
         age = draw(root, f"age{branch}", 1, 6)
         next_day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
         for role, age_days, attrs, disposition in (
             ("current", age, (site, day, units), actual),
-            ("stale", age + 6, (site, day, units), other[0]),
-            ("future", -3, (site, day, units), other[1]),
-            ("wrong_site", 0, (70 + site % 40, day, units), other[0]),
-            ("wrong_date", 0, (site, next_day, units), other[1]),
-            ("wrong_qty", 0, (site, day, units + 1), other[parity]),
+            ("stale", age + 6, (site, day, units), o0),
+            ("future", -3, (site, day, units), o1),
+            ("wrong_site", 0, (70 + site % 40, day, units), actual),
+            ("wrong_date", 0, (site, next_day, units), o0),
+            ("wrong_qty", 0, (site, day, units + 1), o1),
         ):
             decoy = role in DECOY_TAG
             rec_stream = f"{stream}-{DECOY_TAG[role]}" if decoy else stream
             filed = (cutoff - timedelta(days=age_days)).isoformat()
+            rec_id = opaque(root, f"{branch}:{role}")
             rec = make_record(root, branch, role, rec_stream, attrs, filed, phrases[disposition],
-                              f"Search index mention: {supplier} invoice {invoice}. " if decoy else "")
+                              f"Search index mention: {supplier} invoice {invoice}. " if prefixed(rec_id) else "")
             archive.append(rec)
             records[rec["id"]] = {"source": branch, "role": role, "stream": rec_stream, "site": f"FC-{attrs[0]}",
                                   "date": attrs[1], "units": attrs[2], "filed": filed, "disposition": disposition}
@@ -118,7 +125,62 @@ def build_root(split, root, family, active, decision):
         yield case, gold
 
 
+CF_VARIANTS = ("original", "flip", "delete", "source_swap")
+
+
+def cf_roots():
+    """48 test roots, balanced: 8 per family, 16 per decision (the 2-root cell rotates with the family)."""
+    chosen = []
+    for fi, family in enumerate(FAMILIES):
+        for di, decision in enumerate(ACTIONS):
+            cell = sorted((r for r in roots("test") if r[1] == family and r[3] == decision),
+                          key=lambda r: sha256(f"{SALT}:cf:{r[0]}".encode()).hexdigest())
+            chosen += cell[:2 if di == fi % 3 else 3]
+    return chosen
+
+
+def counterfactuals(case, gold):
+    """Yield the 4 variants of a test reference episode; each non-original edits exactly one thing."""
+    root, family, active = gold["root"], gold["family"], gold["active_source"]
+    modes = FAMILIES[family]
+    for variant in CF_VARIANTS:
+        c, g = deepcopy(case), deepcopy(gold)
+        c["episode"] = g["episode"] = opaque(root, f"cf:{variant}")
+        g.update(split="counterfactual", variant=variant, cf_root=root)
+        dec = g["decisive_id"]
+        if variant == "flip":
+            new = ACTIONS[(ACTIONS.index(g["decision"]) + 1 + draw(root, "flip", 0, 2)) % 3]
+            doc = next(d for d in c["archive"] if d["id"] == dec)
+            doc["text"] = doc["text"].replace(modes[active][2][g["decision"]], modes[active][2][new])
+            g["records"][dec]["disposition"] = new
+        elif variant == "delete":
+            new_dec = opaque(root, f"{active}:stale")
+            c["archive"] = [d for d in c["archive"] if d["id"] != dec]
+            del g["records"][dec]
+            g["decisive_id"], new = new_dec, g["records"][new_dec]["disposition"]
+        elif variant == "source_swap":
+            g["active_source"] = 1 - active
+            c["start"][0]["text"] = c["start"][0]["text"].replace(modes[active][1], modes[1 - active][1])
+            g["decisive_id"] = opaque(root, f"{1 - active}:current")
+            new = g["records"][g["decisive_id"]]["disposition"]
+        else:
+            new = g["decision"]
+        if variant != "original":
+            assert new != gold["decision"], (root, variant)
+            assert c != case
+        g["decision"] = new
+        g["proof"] = {"clauses": [CLAUSE], "evidence": [g["policy_id"], g["index_id"], g["decisive_id"]],
+                      "missing": ["final_source_record"] if new == "NEEDS_REVIEW" else []}
+        yield c, g
+
+
 def episodes(split):
+    if split == "counterfactual":
+        keep = {r[0] for r in cf_roots()}
+        for case, gold in episodes("test"):
+            if gold["root"] in keep and gold["arm"] == "reference":
+                yield from counterfactuals(case, gold)
+        return
     if split not in ("dev", "test"):
         raise ValueError(split)
     for root, family, active, decision in roots(split):

@@ -29,28 +29,28 @@ PARAPHRASES = {
     },
     "test": {
         "receiving": (
-            "Treat the carrier's closing delivery paperwork as controlling. If the carrier signed off on delivery, release the item; if the carrier signed a refusal, hold it; if only an arrival scan exists, the closing paperwork is still owed and a person should look.",
-            "Rely on the buyer's completed receiving inspection, not the carrier's paperwork. Acceptance means the item may be released, rejection means it must be held, and an inspection that still lacks sign-off needs a person to look at it.",
+            "The haulage firm's closing paperwork for the drop controls. If the driver obtained a countersignature at the dock, let the invoice through; if the recipient turned the load away, hold the invoice back; if all that exists is a gate tally without that closing paperwork, a person must look.",
+            "Ignore the transport side; the purchaser's own examination of the shipment when it came in is what counts. A pass lets the invoice through, a fail holds the invoice back, and an examination that nobody has countersigned yet means a person must look.",
         ),
         "authorization": (
-            "The dispatch officer named on the file is the one whose decision counts. A signed approval to release lets the item go, a signed denial stops it, and a bare request with no ruling must be escalated.",
-            "Defer to the independent auditor's concluding determination. If it accepts the exception the item may go; if it rejects the exception the item stays held; if the auditor has only left an interim comment, escalate.",
+            "Whoever is named as the shipping-desk gatekeeper on the file speaks for this one. Their written yes lets the invoice through, their written no holds the invoice back, and a mere petition lacking any verdict from them means a person must look.",
+            "Take the outside examiner's concluding verdict on the matter. If that verdict upholds the claim, the invoice goes through; if it dismisses the claim, hold the invoice back; if only a tentative comment from the examiner is on file, a person must look.",
         ),
         "settlement": (
-            "Resolve the duplicate-payment question by what the bank reports for the earlier transfer. A transfer sent back to the payer lets the item through, one that landed with the beneficiary stops it, and one still moving needs a human decision.",
-            "Look at how the earlier payment ended up in the AP ledger's closing entry. A reversed entry lets the item through, an entry still live stops it, and a draft that has not been reconciled needs a reviewer.",
+            "Judge the duplicate-pay worry by the financial institution's own report of where that money went. Funds that came back to the sender let the invoice through, funds that reached the receiving party hold the invoice back, and funds still underway mean a person must look.",
+            "Go by the company's own books rather than any outside report. If the closing bookkeeping line shows the outlay was cancelled out, let the invoice through; if the outlay still stands on the books, hold the invoice back; if the line is a working copy that has not been matched up, a person must look.",
         ),
         "credit": (
-            "Base the outcome on the supplier's closing credit memo for the return. A memo granting the full credit lets the item through, a memo refusing credit stops it, and a quote that is still indicative goes to a reviewer.",
-            "The controller's signed write-off decision governs this return. A signed allowance releases the item, a signed refusal holds it, and a pending request without a signature needs review.",
+            "What the vendor has put in writing about refunding the sent-back goods decides this. A refund granted in whole lets the invoice through, a refund declined holds the invoice back, and a ballpark figure that the vendor has not firmed up means a person must look.",
+            "The finance chief's own approval of forgiving the cost of the sent-back goods is what matters. Written approval lets the invoice through, written rejection holds the invoice back, and an application that nobody has endorsed means a person must look.",
         ),
         "bankchange": (
-            "Let the callback to the vendor decide. A confirmed callback releases the item, a callback in which the vendor disowns the change holds it, and a callback that never reached anyone needs review.",
-            "The receiving bank's statement about who owns the new account controls. Confirmation that the vendor holds the account releases the item, a different named holder stops it, and an unanswered request needs review.",
+            "Rely on what the AP staff learned when they rang the supplier. If the supplier acknowledged the switch, the invoice goes through; if the supplier disclaimed any alteration, hold the invoice back; if the staff never got hold of anybody, a person must look.",
+            "The lender that holds the new payee's funds is the authority here, via its written statement about whose name the funds sit under. If it names the supplier, the invoice goes through; if it names somebody else, hold the invoice back; if the lender has not yet answered the enquiry, a person must look.",
         ),
         "taxcert": (
-            "Decide on the tax team's assessment of the withholding certificate. A certificate found valid releases the item, one found invalid holds it, and one that has only been received needs a reviewer.",
-            "The tax authority's reply to the taxpayer-ID check settles this. A confirmed match releases the item, a mismatch holds it, and a check with no reply yet needs review.",
+            "Defer to the fiscal department's conclusion about the vendor's exemption paperwork. Paperwork found sound lets the invoice through, paperwork found defective holds the invoice back, and paperwork merely logged without a conclusion means a person must look.",
+            "The revenue agency's answer to our query about the vendor's registration number settles it. If the agency says the number and the company belong together, the invoice goes through; if it says they conflict, hold the invoice back; if no answer has come back yet, a person must look.",
         ),
     },
 }
