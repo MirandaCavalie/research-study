@@ -29,6 +29,8 @@ MODELS = {
     "qwen/qwen3.5-9b": dict(route=("primeintellect/bf16", "PrimeIntellect"), reasoning_off=True, max_tokens=768, price=(8.5e-8, 1.25e-7)),
     "google/gemma-3-12b-it": dict(route=("deepinfra/bf16", "DeepInfra"), reasoning_off=False, max_tokens=768, price=(5e-8, 1.5e-7)),
     "meta-llama/llama-3.1-8b-instruct": dict(route=("coreweave/bf16", "CoreWeave"), reasoning_off=False, max_tokens=768, price=(2.2e-7, 2.2e-7)),
+    "microsoft/phi-4": dict(route=("deepinfra/bf16", "DeepInfra"), reasoning_off=False, max_tokens=768, price=(7e-8, 1.4e-7)),
+    "mistralai/mistral-small-3.2-24b-instruct": dict(route=("parasail/bf16", "Parasail"), reasoning_off=False, max_tokens=768, price=(9e-8, 3e-7)),
     "deepseek/deepseek-v3.2": dict(route=("siliconflow/fp8", "SiliconFlow"), reasoning_off=True, max_tokens=768, price=(2.59e-7, 8e-7)),
 }
 # Annotators keep their default reasoning (Gemini Pro cannot disable it), so they get a larger token budget.

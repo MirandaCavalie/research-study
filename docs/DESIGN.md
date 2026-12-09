@@ -116,6 +116,7 @@ logged per response, resumable JSONL traces, global spend cap of $60.
 | Role | Model |
 |---|---|
 | Small open (main) | `qwen/qwen3.5-9b`, `google/gemma-3-12b-it`, `meta-llama/llama-3.1-8b-instruct` |
+| Small open (breadth) | `microsoft/phi-4` (14B), `mistralai/mistral-small-3.2-24b-instruct` |
 | Large open (ceiling) | `deepseek/deepseek-v3.2` |
 | Annotators only | Claude Sonnet 4.6, a Gemini Pro model |
 
@@ -154,3 +155,4 @@ Baselines without an LLM: literal rules (fail on paraphrase), structured-policy 
 ## Change log
 
 - 2026-12-08: design frozen before the `test` split is generated or run.
+- 2026-12-08: added Phi-4 and Mistral Small 3.2 for model-family breadth (cost estimate ~$3 total, so budget allows it); turn 1 is shared across V arms (identical prompt at temperature 0), which makes V contrasts exactly paired. Still before any test-split model call.
