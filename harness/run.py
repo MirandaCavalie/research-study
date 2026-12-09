@@ -33,7 +33,7 @@ ALL_CHECKS = (*CHECKS, "judge")
 CONFIGS = [f"{r}-{c}-{v}" for r in RETRIEVAL for c in CITATIONS for v in CHECKS]  # the 16-cell factorial
 ALL_CONFIGS = CONFIGS + [f"{r}-{c}-judge" for r in RETRIEVAL for c in CITATIONS]
 JUDGE_MODEL = "deepseek/deepseek-v3.2"  # pinned to the same route as the main DeepSeek runs
-THINK_MAX_TOKENS = 4096
+THINK_MAX_TOKENS = 16000  # Qwen3.5-9B thinking overran 4096 in smoke (finish_reason=length)
 # route = (OpenRouter provider tag, provider name reported in responses); price = USD per (prompt, completion) token.
 MODELS = {
     "qwen/qwen3.5-9b": dict(route=("primeintellect/bf16", "PrimeIntellect"), reasoning_off=True, max_tokens=768, price=(8.5e-8, 1.25e-7)),
@@ -143,7 +143,7 @@ def live_chat(key, budget, limits):
         spec = SPECS[model]
         kw = dict(reasoning_off=spec["reasoning_off"], reasoning=spec.get("reasoning"), max_tokens=spec["max_tokens"])
         if opts.get("think"):
-            kw.update(reasoning_off=False, reasoning={"enabled": True}, max_tokens=THINK_MAX_TOKENS)
+            kw.update(reasoning_off=False, reasoning={"enabled": True, "effort": "low"}, max_tokens=THINK_MAX_TOKENS)
         with limits[spec["route"][1]]:
             budget.check()
             row = chat(key, model, spec["route"], messages, enum=enum, order=opts.get("order", False),
