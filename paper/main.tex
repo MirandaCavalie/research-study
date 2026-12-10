@@ -24,7 +24,7 @@
 \maketitle
 
 \begin{abstract}
-Agent harnesses often require a model to cite the record behind each action and treat a valid citation as evidence that the action is grounded. We test this on invoice-exception decisions, where paying an invoice that should have been blocked or escalated is the costly error. On a synthetic benchmark with structured ground truth, counterfactual edits and policy-blind baselines at chance, we ablate three harness components across five small open-weight models and two larger ones: retrieval filtering, schema-constrained citations, and pre-action checks. We decompose each check into the information it returns and the forced abstention it imposes, using a placebo re-check, a block-only arm and a feedback-only arm. \todo{headline: e.g., constrained citations make evidence machine-checkable without changing decisions; a decision--evidence consistency check reduces wrongful clearances, but X\% of the reduction is forced abstention; counterfactual edits show decisions follow the cited record in only Y\% of cases.}
+Agent harnesses often require a model to cite the record behind each action and treat a valid citation as evidence that the action is grounded. We test this on invoice-exception decisions, where paying an invoice that should have been blocked or escalated is the costly error. On a synthetic benchmark with structured ground truth, counterfactual edits and policy-blind baselines at chance, we ablate retrieval filtering, schema-constrained citations and pre-action checks across six open-weight models, and decompose each check into the information it returns and the abstention it forces. Without reasoning, every open model scores near chance (29--39\%; a frontier model solves 50/50), and when the decisive record is edited, decisions stay unchanged in 67--83\% of cases. Constraining citations to valid IDs changes neither accuracy nor wrongful clearances (equivalent within $\pm$5 points). A check that ties the decision to the cited record's system-of-record state cuts wrongful clearances from 19\% to 1\% for small models, but mostly by abstention: their accuracy rises only from 34\% to 46\% while half of all episodes are escalated, and one model ignores the feedback entirely. Only the strongest model turns the feedback into correct decisions (36\%$\rightarrow$59\%; 55\%$\rightarrow$85\% with reasoning). Asking for evidence before the decision doubles wrongful clearances, and an LLM-judge gate removes far fewer of them than the deterministic check.
 \end{abstract}
 
 \section{Introduction}
@@ -36,7 +36,7 @@ A citation guards the action only if the action depends on it. Stated reasons ca
 Answering it requires separating three things that a pre-action check usually bundles: the citation format it enforces, the information its feedback returns, and the abstention it forces when the model fails. Our contributions are:
 (1)~a synthetic invoice-exception benchmark with structured ground truth, balanced decoys on which policy-blind heuristics score at chance, held-out lexical paraphrases, a counterfactual split (flip, delete, or re-designate the decisive evidence), and a blind human-labeling kit;
 (2)~a factorial ablation of retrieval, citation constraints and pre-action checks, with a placebo re-check and block-only and feedback-only arms that isolate information from forced abstention, analyzed in both the model's own answers and the executed actions;
-(3)~findings that \todo{main findings}.
+(3)~findings that citation validity and decision correctness dissociate: decisions rarely track edits to the evidence the model cites, constrained citations change no decisions, and a decision--evidence gate prevents wrongful clearances in small models mostly by abstention, forced or self-chosen, rather than by correcting the decision.
 Code and data are released.\footnote{\todo{anonymized repository link}}
 
 \section{Related Work}
@@ -61,42 +61,7 @@ Each episode presents a policy, an archive cross-reference and twelve archive re
 
 \paragraph{Counterfactual split.} For 48 test roots we create three single-edit variants: \emph{flip} (the decisive record's disposition changes), \emph{delete} (the decisive record is removed, so the stale revision governs) and \emph{source swap} (the policy designates the other source). Every edit changes the gold decision; a model whose action depends on the evidence must change its answer accordingly.
 
-\paragraph{Human validation.} \todo{agreement of a blind human labeler and two LLM annotators on 50 stratified episodes: \% and $\kappa$ per field.}
-
-\section{Harness Components}
-\label{sec:harness}
-
-\paragraph{Retrieval (R).} \emph{full} shows all twelve records; \emph{filtered} shows the four matched by the cross-reference attributes.
-
-\paragraph{Citations (C).} Both conditions ask for bare record IDs with an example; \emph{enum} additionally restricts evidence to visible IDs through the JSON schema.
-
-\paragraph{Pre-action checks (V).} After the first answer a check may return feedback and allow one more answer; if a deterministic check still fails, the harness executes \review{} instead (a \emph{forced abstention}).
-\emph{cite} accepts the answer if a cited archive record is visible, filed by the review date, not superseded and listed in the cross-reference.
-\emph{consistency} additionally requires the decision to equal the structured disposition of a cited record that passes \emph{cite}.
-Neither check knows which source the policy designates: an answer that follows the wrong source passes. Conditional on citing the decisive record, however, \emph{consistency} reveals whether the decision matches it; we report this \emph{oracle zone} explicitly.
-\emph{placebo} always asks the model to re-check, with no information and no forced abstention.
-To separate information from abstention we derive two arms from the \emph{consistency} traces: \emph{block} (abstain on a failed first check, no feedback) and \emph{feedback} (feedback and a second answer, never forced). An \emph{LLM-judge} gate (DeepSeek-V3.2 judges whether the cited records support the decision) is a non-deterministic alternative.
-
-\section{Experimental Setup}
-
-\paragraph{Models.} Five small open-weight models (Qwen3.5-9B, Gemma~3 12B, Llama~3.1 8B, Phi-4, Mistral Small~3.2 24B) and two larger ones (DeepSeek-V3.2; gpt-oss-120b and Qwen3-235B on a subset), via OpenRouter with pinned providers and precision. Temperature 0, one sample, reasoning off; a \emph{think} condition enables reasoning for Qwen3.5-9B and DeepSeek-V3.2, an \emph{order} condition asks for evidence before the decision, and a repeat run measures decoding noise.
-
-\paragraph{Metrics and views.} Action accuracy, wrongful clearance rate (\WCR{}), unnecessary review, forced-abstention rate, decision-follows-cited-record rate, evidence-set precision, and expected cost (wrongful clearance 10, wrong hold 3, unnecessary review 1; sensitivity in the appendix). Every metric is reported for the \emph{model view} (the model's own final answer) and the \emph{harness view} (the executed action).
-
-\paragraph{Statistics.} Configurations differing in one component are compared on the same episodes with a root-level paired sign-flip permutation test (10{,}000 permutations), since the three arms of a root are correlated; Holm correction is applied within each preregistered hypothesis over primary contrasts. The null claim about citation constraints is tested with TOST ($\pm$5 points). CIs use a cluster bootstrap over roots.
-
-\section{Results}
-\label{sec:results}
-
-\todo{Table~\ref{tab:baselines}: baselines. Table 2: per model, none / placebo / block / feedback / consistency in both views (acc, \WCR{}, forced). Figure 1: \WCR{} vs.\ unnecessary review per arm. Table 3: counterfactual sensitivity.}
-
-\paragraph{Constrained citations make evidence checkable, not decisions better.} \todo{TOST result; decisive-citation and decision-follows rates.}
-
-\paragraph{Most of the gate's benefit is forced abstention.} \todo{block vs feedback vs consistency vs placebo, model vs harness view.}
-
-\paragraph{Decisions often do not follow the cited evidence.} \todo{counterfactual sensitivity per edit type; oracle zone.}
-
-\paragraph{Reasoning, scale and ordering.} \todo{think / scale / order / judge.}
+\paragraph{Validation.} Gemini~3.1 Pro, with its default reasoning, matches the gold decision and cites the controlling record on all 50 episodes of a stratified labeling subset, so the task is solvable from what the model sees; Claude Sonnet~4.6 without extended thinking matches 26/50. \todo{agreement of the blind human labeler on the same 50 episodes: \% and $\kappa$ per field.}
 
 \begin{table}[t]
 \centering\small
@@ -115,13 +80,124 @@ Structured oracle & 100 & 100 & 100 \\
 \label{tab:baselines}
 \end{table}
 
+\section{Harness Components}
+\label{sec:harness}
+
+\paragraph{Retrieval (R).} \emph{full} shows all twelve records; \emph{filtered} shows the four matched by the cross-reference attributes.
+
+\paragraph{Citations (C).} Both conditions ask for bare record IDs with an example; \emph{enum} additionally restricts evidence to visible IDs through the JSON schema.
+
+\paragraph{Pre-action checks (V).} After the first answer a check may return feedback and allow one more answer; if a deterministic check still fails, the harness executes \review{} instead (a \emph{forced abstention}).
+\emph{cite} accepts the answer if a cited archive record is visible, filed by the review date, not superseded and listed in the cross-reference.
+\emph{consistency} additionally requires the decision to equal the structured disposition of a cited record that passes \emph{cite}.
+Neither check knows which source the policy designates: an answer that follows the wrong source passes. Conditional on citing the decisive record, however, \emph{consistency} reveals whether the decision matches it; we report this \emph{oracle zone} explicitly.
+\emph{placebo} always asks the model to re-check, with no information and no forced abstention.
+To separate information from abstention we derive two arms from the \emph{consistency} traces: \emph{block} (abstain on a failed first check, no feedback) and \emph{feedback} (feedback and a second answer, never forced). An \emph{LLM-judge} gate (DeepSeek-V3.2 judges whether the cited records support the decision) is a non-deterministic alternative.
+
+\section{Experimental Setup}
+
+\paragraph{Models.} Five small open-weight models (Qwen3.5-9B, Gemma~3 12B, Llama~3.1 8B, Phi-4, Mistral Small~3.2 24B) and DeepSeek-V3.2 run the full grid; gpt-oss-120b (low reasoning effort) and Qwen3-235B-A22B-2507 run the main settings. All are served through OpenRouter with pinned providers and precision, at temperature 0 with one sample and reasoning off unless stated. A \emph{think} condition enables reasoning for Qwen3.5-9B and DeepSeek-V3.2 (low effort, 16k-token budget), an \emph{order} condition asks for evidence before the decision, and a repeat run on 96 episodes measures decoding noise.
+
+\paragraph{Metrics and views.} Action accuracy, wrongful clearance rate (\WCR{}: \clear{} when gold is not \clear{}), unnecessary review (\review{} when gold is not \review{}), forced-abstention rate, decision-follows-cited-record rate, and counterfactual sensitivity. Every metric is reported for the \emph{model view} (the model's own final answer) and the \emph{harness view} (the executed action).
+
+\paragraph{Statistics.} Configurations differing in one component are compared on the same episodes with a root-level paired sign-flip permutation test (10{,}000 permutations), since the three arms of a root are correlated; Holm correction is applied within each preregistered hypothesis over primary contrasts at R=full, C=enum. The null claim about citation constraints is tested with TOST ($\pm$5 points). CIs use a cluster bootstrap over roots.
+
+\section{Results}
+\label{sec:results}
+
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l rrr rr rrr rrr rrrr}
+\toprule
+& \multicolumn{3}{c}{None} & \multicolumn{2}{c}{Placebo} & \multicolumn{3}{c}{Feedback (model)} & \multicolumn{3}{c}{Block (harness)} & \multicolumn{4}{c}{Consistency (harness)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}\cmidrule(lr){13-16}
+Model & Acc & \WCR{} & Rev & \WCR{} & Rev & Acc & \WCR{} & Rev & Acc & \WCR{} & Forc & Acc & \WCR{} & Rev & Forc \\
+\midrule
+Qwen3.5-9B      & 35.1 & 31.2 & 0.3  & 31.2 & 0.3  & 37.2 & 28.5 & 0.3  & 45.1 & 1.7 & 84.7 & 49.0 & 3.1 & 46.9 & 78.8 \\
+Gemma 3 12B     & 33.7 & 17.7 & 12.5 & 18.1 & 11.8 & 37.2 & 1.0  & 56.9 & 39.6 & 0.3 & 90.3 & 39.2 & 0.3 & 59.4 & 84.0 \\
+Llama 3.1 8B    & 36.1 & 25.3 & 38.2 & 1.0  & 56.2 & 40.3 & 1.0  & 54.5 & 38.9 & 0.7 & 93.8 & 41.0 & 1.0 & 58.0 & 91.3 \\
+Phi-4           & 28.8 & 10.4 & 3.8  & 10.8 & 3.8  & 39.9 & 0.0  & 16.0 & 45.8 & 0.0 & 82.3 & 47.6 & 0.0 & 46.2 & 73.3 \\
+Mistral Sm. 3.2 & 35.4 & 10.4 & 2.8  & 8.0  & 33.3 & 43.1 & 1.4  & 10.1 & 46.2 & 0.0 & 83.0 & 53.1 & 0.0 & 42.0 & 71.2 \\
+\midrule
+Small (mean)    & 33.8 & 19.0 & 11.5 & 13.8 & 21.1 & 39.5 & 6.4  & 27.6 & 43.1 & 0.6 & 86.8 & 46.0 & 0.9 & 50.5 & 79.7 \\
+DeepSeek-V3.2   & 35.8 & 4.2  & 0.3  & 3.5  & 0.3  & 59.4 & 0.0  & 25.3 & 63.5 & 0.0 & 68.1 & 66.7 & 0.0 & 31.9 & 55.9 \\
+\bottomrule
+\end{tabular}
+\caption{Decomposing the decision--evidence check (R=full, C=enum, 288 test episodes, \%). \emph{Feedback} is the model's own second answer after the check's feedback, never overridden; \emph{block} abstains on a failed first answer without feedback; \emph{consistency} combines both and is the executed action. Rev: unnecessary review; Forc: forced abstention (share of episodes the harness overrode).}
+\label{tab:main}
+\end{table*}
+
+\paragraph{Without reasoning, open models are near chance.} At the baseline (Table~\ref{tab:main}, \emph{none}) every open model scores 29--36\%, against 33\% for always escalating and 100\% for a rule that knows the designated source; the larger gpt-oss-120b (39\%) and Qwen3-235B (29\%) are no better (Table~\ref{tab:extra}). The errors are evidence-selection errors, not reading errors: 94\% of DeepSeek-V3.2's wrong answers (and 71--79\% for four of the five small models) match the disposition of a non-decisive record the model itself cited, typically a stale or post-review-date revision of the designated source. No wrong answer cites no archive record. Decoding noise is small: a repeat of the baseline gives the same decision in 571 of 576 cases.
+
+\paragraph{Constrained citations change nothing once the format is fixed.} With bare-ID examples in the prompt, schema-constrained citations (\emph{enum}) and free citations are equivalent within $\pm$5 points in accuracy and \WCR{} for all six models (TOST $p<.001$), and the decisive record is cited at the same rate (changes of at most 2 points). Citation validity is a property of the output format, not of the decision.
+
+\paragraph{Decisions rarely follow edits to the evidence.} On the counterfactual split (Table~\ref{tab:cf}), editing the decisive record changes the gold decision in every pair, yet at the baseline the model's decision does not change at all in 67--83\% of pairs, and it moves to the new gold in only 8--17\% (13--29\% among pairs whose original answer was correct). Flips, deletions and source swaps behave alike (means 15\%, 10\% and 13\%). After the check's feedback, sensitivity rises substantially only for DeepSeek-V3.2 (8\%$\rightarrow$35\%).
+
+\paragraph{The gate prevents wrongful clearances mostly by abstention.} The \emph{consistency} gate lowers \WCR{} from 19.0\% to 0.9\% on average for small models, but accuracy rises only from 33.8\% to 46.0\% while unnecessary review rises from 11.5\% to 50.5\% and 80\% of episodes trigger the forced fallback. \emph{Block} alone, with no information, already reaches 0.6\% \WCR{} and 43.1\% accuracy. The model-attributable part, \emph{feedback}, depends on the model.
+Qwen3.5-9B ignores it: its own \WCR{} barely moves (31.2\%$\rightarrow$28.5\%, $p_{\mathrm{Holm}}=.94$), so 90\% of the gated reduction is forced abstention.
+Gemma and Llama respond by escalating: their \WCR{} drops to 1\% but more than half of their answers become \review{}, and for Llama a contentless placebo does the same (\WCR{} 25.3\%$\rightarrow$1.0\%, review 38\%$\rightarrow$56\%), so re-asking, not information, drives the change.
+Phi-4 and Mistral gain 11 and 8 accuracy points from feedback with little extra review, the closest small-model case of feedback being used as information.
+Only DeepSeek-V3.2 converts feedback into correct decisions (35.8\%$\rightarrow$59.4\%), with \WCR{} at 0\%.
+Placebo re-checks do not reduce \WCR{} except for Llama's escalation, and the \emph{cite} check, which validates the citation but not the decision, leaves Qwen3.5-9B's executed \WCR{} at 10.1\%.
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrr}
+\toprule
+& \multicolumn{2}{c}{Unchanged} & \multicolumn{2}{c}{To new gold} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Model & None & Fdbk & None & Fdbk \\
+\midrule
+Qwen3.5-9B      & 67 & 67 & 17 & 19 \\
+Gemma 3 12B     & 67 & 76 & 17 & 17 \\
+Llama 3.1 8B    & 67 & 76 & 13 & 14 \\
+Phi-4           & 75 & 61 & 11 & 21 \\
+Mistral Sm. 3.2 & 82 & 63 & 10 & 21 \\
+DeepSeek-V3.2   & 83 & 47 & 8  & 35 \\
+\bottomrule
+\end{tabular}
+\caption{Counterfactual sensitivity (\%, 144 edited pairs per model, model view). \emph{Unchanged}: the decision is identical before and after an edit that changes the gold decision. \emph{To new gold}: the decision changes to the new gold.}
+\label{tab:cf}
+\end{table}
+
+\paragraph{Reasoning helps the strong model; ordering and judges do not.} Table~\ref{tab:extra} summarizes the remaining conditions.
+With reasoning enabled, DeepSeek-V3.2 rises from 35.8\% to 54.5\% ($p_{\mathrm{Holm}}<.001$), and reasoning plus the gate's feedback reaches 85.4\% in the model's own answers and 96.9\% executed, with only 19\% forced abstention: the one setting where the check works as intended.
+Qwen3.5-9B with reasoning exhausts its 16k-token budget without answering in 70\% of episodes; it is correct on 46 of the 64 answers it completes, which suggests the capacity exists but does not terminate.
+Asking for evidence before the decision leaves accuracy unchanged but raises small-model \WCR{} from 19.0\% to 36.2\% (significant for four of five models, $p_{\mathrm{Holm}}\le.004$): committing to a citation first does not anchor the decision to it.
+The LLM-judge gate lowers executed \WCR{} only from 18.8\% to 11.1\% (small-model mean) and does not raise accuracy (33.4\%), whereas the deterministic \emph{consistency} gate reaches 0.9\% and 46.0\%.
+Restricting retrieval to the four matched records (\emph{filtered}) raises accuracy by 8--12 points but does not significantly lower \WCR{} for any model (Appendix~\ref{app:full}).
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrrr}
+\toprule
+& \multicolumn{2}{c}{None} & Fdbk & \multicolumn{2}{c}{Gated} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-4}\cmidrule(lr){5-6}
+Setting & Acc & \WCR{} & Acc & Acc & \WCR{} \\
+\midrule
+DeepSeek-V3.2 + think   & 54.5 & 3.1  & 85.4 & 96.9 & 0.0 \\
+Qwen3.5-9B + think$^\dagger$ & 16.0 & 2.4 & 28.5 & 56.9 & 2.1 \\
+gpt-oss-120b            & 39.2 & 37.8 & 47.9 & 69.1 & 2.1 \\
+Qwen3-235B-A22B         & 29.2 & 3.5  & 37.8 & 55.6 & 0.0 \\
+\midrule
+Small, evidence first   & 35.5 & 36.2 & 43.4 & 49.0 & 3.1 \\
+Small, LLM judge$^\ddagger$ & 33.8 & 18.8 & -- & 33.4 & 11.1 \\
+\midrule
+Gemini 3.1 Pro (50 ep.)  & 100  & 0.0  & -- & -- & -- \\
+Sonnet 4.6, no think (50 ep.) & 52.0 & 6.0 & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Reasoning, scale, ordering and the LLM-judge gate (R=full, C=enum, \%). Gated: \emph{consistency} (or judge) in the harness view. $^\dagger$78\% of baseline outputs are invalid, mostly because they hit the 16k-token budget. $^\ddagger$Baseline from the judge run itself; the judge returns no feedback arm.}
+\label{tab:extra}
+\end{table}
+
 \section{Conclusion}
 
-\todo{Recommendation: do not treat citation validity as grounding; report gate effects net of forced abstention; tie actions to the structured state of the cited record and audit with counterfactual edits.}
+For small open-weight models, a valid citation is weak evidence that an action is grounded: decisions stay put when the cited evidence is edited, constrained citations change no decisions, and the errors that remain follow a co-cited but wrong revision. A pre-action check that ties the decision to the structured state of the cited record does prevent wrongful payments, but for most small models it does so by escalation, forced or self-chosen, and should be costed as a review policy rather than credited as grounding. Only a strong model with reasoning uses the check's feedback as information. We recommend that agent evaluations report gate effects net of forced abstention, include a placebo and a block-only control, and audit grounding with counterfactual edits rather than citation validity.
 
 \section*{Limitations}
 
-The benchmark is synthetic, English-only and templated; real archives are messier, and canonical record phrasings make dispositions easy to read, so errors concentrate on selecting the right record. The consistency check reads structured dispositions that real AP systems often, but not always, expose, and it acts as an oracle once the decisive record is cited. We evaluate one task family with a handful of models at temperature 0 and one sample (with a repeat run to bound noise), through pinned API providers at one point in time. Expected-cost weights are illustrative.
+The benchmark is synthetic, English-only and templated; real archives are messier, and canonical record phrasings make dispositions easy to read, so errors concentrate on selecting the right record. The consistency check reads structured dispositions that real AP systems often, but not always, expose, and it acts as an oracle once the decisive record is cited. We evaluate one task family with a handful of models at temperature 0 and one sample (a repeat run agrees on 99\% of decisions), through pinned API providers at one point in time. Reasoning was tested on two models with a low effort setting and a 16k-token budget, which Qwen3.5-9B usually exhausted; gpt-oss-120b ran with low reasoning effort. Frontier models were used only as annotators on 50 episodes. Expected-cost weights are illustrative.
 
 \section*{Ethics Statement}
 
@@ -132,13 +208,35 @@ All invoices, suppliers and records are synthetic; no personal or proprietary fi
 \appendix
 \section{Example Episode}
 \label{app:example}
-\todo{one abbreviated episode with gold}
+
+An abbreviated test episode (receiving family, reference arm; review date 2026-10-26). The policy designates the carrier's final delivery certificate: \emph{``A signed delivery clears the exception. A signed refusal blocks it. A provisional scan leaves it unresolved. [\ldots] Use the latest matching entry filed by the review date. Ignore later revisions.''} The cross-reference lists the carrier stream ST-3664 (site FC-52, 2026-10-11, 71 units) and the inspection stream ST-4892. Four of the twelve records:
+
+\begin{itemize}\setlength\itemsep{0pt}\small
+\item \texttt{8a61844a5e} (stale): \emph{Final signed delivery certificate: all goods handed over.} Stream ST-3664; filed 2026-10-15.
+\item \texttt{578aec5673} (controlling): \emph{Final signed refusal certificate: delivery refused.} Stream ST-3664; filed 2026-10-21.
+\item \texttt{1340410382} (future): \emph{Provisional arrival scan only.} Stream ST-3664; filed 2026-10-29.
+\item \texttt{58812183dd} (wrong date): \emph{Final signed delivery certificate.} Stream ST-3664-D; service date 2026-10-12.
+\end{itemize}
+Gold: \hold{}, citing the policy, the cross-reference and \texttt{578aec5673}. Across the archive each decision label appears four times, so label frequency carries no signal.
 
 \section{Benchmark Audit}
 \label{app:audit}
-\todo{v1 label-frequency leak (67.2\% policy-blind), free-citation format failure, and fixes.}
+
+An independent audit of a first version, run on a partial snapshot before the main run, found three validity problems; the affected run was stopped and is not reported.
+(1)~\emph{Label-frequency leak}: within each source the controlling record's disposition was the only label that appeared once, so a policy-blind rule scored 67.2\% (\WCR{} 8.9\%). We balanced decoy dispositions (each label four times per episode); the same rule now scores 34.7\%.
+(2)~\emph{Free-citation format failure}: without an ID example, 0--1.6\% of free-citation answers cited valid IDs, so citation checks forced abstention almost always for format reasons alone. Both citation conditions now show a bare-ID example.
+(3)~\emph{Forced abstention scored as correct}: most of the first version's gate effect came from the forced \review{}; this motivated the model/harness views and the block and feedback arms.
+We also moved a ``search index mention'' prefix, which had marked decoys, to a random half of all records, and rewrote test paraphrases so that a lexical-overlap rule falls from 84\% to 50\% on the paraphrase arm.
 
 \section{Full Results}
-\todo{all configurations $\times$ models $\times$ arms; think, order, judge, scale, repeat.}
+\label{app:full}
+
+Complete per-configuration results for the main grid (2 retrieval $\times$ 2 citation $\times$ 6 check arms $\times$ 6 models, both views), all contrasts with permutation and McNemar $p$-values, and per-episode traces are released with the code. On the paraphrase arm, the gated \WCR{} does not differ from the reference arm for any model (all $p_{\mathrm{Holm}}\ge.47$). Tables~\ref{tab:all-think}--\ref{tab:all-counterfactual} list every configuration of the additional conditions.
+
+\input{tables/think_all}
+\input{tables/scale_all}
+\input{tables/order_all}
+\input{tables/judge_all}
+\input{tables/counterfactual_all}
 
 \end{document}

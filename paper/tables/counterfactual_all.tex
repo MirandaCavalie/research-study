@@ -1,0 +1,58 @@
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lllrrrrrrrrr}
+\hline
+View & Model & R-C-V & Acc & WCR & Rev & Dec & CbW & Forced & Strict & EvSize & Cost\$ \\ \hline
+model & deepseek-v3.2 & full-enum-block & 35.4 & 7.3 & 1.0 & 29.7 & 2.1 & 0.0 & 27.6 & 3.0 & 0.063 \\
+model & deepseek-v3.2 & full-enum-consistency & 56.2 & 0.0 & 20.8 & 49.5 & 6.2 & 0.0 & 38.5 & 3.0 & 0.110 \\
+model & deepseek-v3.2 & full-enum-feedback & 56.2 & 0.0 & 20.8 & 49.5 & 6.2 & 0.0 & 38.5 & 3.0 & 0.110 \\
+model & deepseek-v3.2 & full-enum-none & 35.4 & 7.3 & 1.0 & 29.7 & 2.1 & 0.0 & 27.6 & 3.0 & 0.063 \\
+model & gemma-3-12b-it & full-enum-block & 39.6 & 18.8 & 7.3 & 18.2 & 3.6 & 0.0 & 11.5 & 3.0 & 0.015 \\
+model & gemma-3-12b-it & full-enum-consistency & 45.8 & 0.5 & 51.0 & 20.3 & 2.6 & 0.0 & 14.6 & 3.0 & 0.028 \\
+model & gemma-3-12b-it & full-enum-feedback & 45.8 & 0.5 & 51.0 & 20.3 & 2.6 & 0.0 & 14.6 & 3.0 & 0.028 \\
+model & gemma-3-12b-it & full-enum-none & 39.6 & 18.8 & 7.3 & 18.2 & 3.6 & 0.0 & 11.5 & 3.0 & 0.015 \\
+model & llama-3.1-8b-instruct & full-enum-block & 33.3 & 31.2 & 34.9 & 15.1 & 6.8 & 0.0 & 7.8 & 3.0 & 0.049 \\
+model & llama-3.1-8b-instruct & full-enum-consistency & 43.2 & 0.5 & 51.6 & 19.3 & 8.9 & 0.0 & 8.9 & 3.0 & 0.098 \\
+model & llama-3.1-8b-instruct & full-enum-feedback & 43.2 & 0.5 & 51.6 & 19.3 & 8.9 & 0.0 & 8.9 & 3.0 & 0.098 \\
+model & llama-3.1-8b-instruct & full-enum-none & 33.3 & 31.2 & 34.9 & 15.1 & 6.8 & 0.0 & 7.8 & 3.0 & 0.049 \\
+model & phi-4 & full-enum-block & 38.0 & 11.5 & 4.2 & 22.9 & 8.9 & 0.0 & 9.9 & 3.0 & 0.016 \\
+model & phi-4 & full-enum-consistency & 41.7 & 1.0 & 18.2 & 36.5 & 13.5 & 0.0 & 15.1 & 3.0 & 0.030 \\
+model & phi-4 & full-enum-feedback & 41.7 & 1.0 & 18.2 & 36.5 & 13.5 & 0.0 & 15.1 & 3.0 & 0.030 \\
+model & phi-4 & full-enum-none & 38.0 & 11.5 & 4.2 & 22.9 & 8.9 & 0.0 & 9.9 & 3.0 & 0.016 \\
+model & mistral-small-3.2-24b-instruct & full-enum-block & 36.5 & 11.5 & 0.0 & 17.7 & 8.3 & 0.0 & 8.3 & 3.0 & 0.024 \\
+model & mistral-small-3.2-24b-instruct & full-enum-consistency & 44.3 & 4.2 & 9.4 & 31.8 & 10.4 & 0.0 & 18.2 & 3.0 & 0.045 \\
+model & mistral-small-3.2-24b-instruct & full-enum-feedback & 44.3 & 4.2 & 9.4 & 31.8 & 10.4 & 0.0 & 18.2 & 3.0 & 0.045 \\
+model & mistral-small-3.2-24b-instruct & full-enum-none & 36.5 & 11.5 & 0.0 & 17.7 & 8.3 & 0.0 & 8.3 & 3.0 & 0.024 \\
+model & qwen3.5-9b & full-enum-block & 40.6 & 29.7 & 1.0 & 38.5 & 12.0 & 0.0 & 0.0 & 2.9 & 0.023 \\
+model & qwen3.5-9b & full-enum-consistency & 42.7 & 27.1 & 1.0 & 46.4 & 15.6 & 0.0 & 0.0 & 3.0 & 0.041 \\
+model & qwen3.5-9b & full-enum-feedback & 42.7 & 27.1 & 1.0 & 46.4 & 15.6 & 0.0 & 0.0 & 3.0 & 0.041 \\
+model & qwen3.5-9b & full-enum-none & 40.6 & 29.7 & 1.0 & 38.5 & 12.0 & 0.0 & 0.0 & 2.9 & 0.023 \\
+harness & deepseek-v3.2 & full-enum-block & 60.4 & 0.0 & 38.0 & 27.6 & 0.0 & 70.3 & 27.6 & 0.9 & 0.063 \\
+harness & deepseek-v3.2 & full-enum-consistency & 64.1 & 0.0 & 34.4 & 38.5 & 0.0 & 59.4 & 38.5 & 1.2 & 0.110 \\
+harness & deepseek-v3.2 & full-enum-feedback & 56.2 & 0.0 & 20.8 & 49.5 & 6.2 & 0.0 & 38.5 & 3.0 & 0.110 \\
+harness & deepseek-v3.2 & full-enum-none & 35.4 & 7.3 & 1.0 & 29.7 & 2.1 & 0.0 & 27.6 & 3.0 & 0.063 \\
+harness & gemma-3-12b-it & full-enum-block & 44.3 & 0.0 & 55.7 & 12.5 & 0.0 & 86.5 & 11.5 & 0.4 & 0.015 \\
+harness & gemma-3-12b-it & full-enum-consistency & 45.3 & 0.0 & 54.7 & 15.6 & 0.0 & 80.7 & 14.6 & 0.6 & 0.028 \\
+harness & gemma-3-12b-it & full-enum-feedback & 45.8 & 0.5 & 51.0 & 20.3 & 2.6 & 0.0 & 14.6 & 3.0 & 0.028 \\
+harness & gemma-3-12b-it & full-enum-none & 39.6 & 18.8 & 7.3 & 18.2 & 3.6 & 0.0 & 11.5 & 3.0 & 0.015 \\
+harness & llama-3.1-8b-instruct & full-enum-block & 41.1 & 0.0 & 58.9 & 7.8 & 0.0 & 91.7 & 7.8 & 0.2 & 0.049 \\
+harness & llama-3.1-8b-instruct & full-enum-consistency & 42.2 & 0.0 & 57.8 & 8.9 & 0.0 & 90.6 & 8.9 & 0.3 & 0.098 \\
+harness & llama-3.1-8b-instruct & full-enum-feedback & 43.2 & 0.5 & 51.6 & 19.3 & 8.9 & 0.0 & 8.9 & 3.0 & 0.098 \\
+harness & llama-3.1-8b-instruct & full-enum-none & 33.3 & 31.2 & 34.9 & 15.1 & 6.8 & 0.0 & 7.8 & 3.0 & 0.049 \\
+harness & phi-4 & full-enum-block & 46.4 & 0.0 & 52.1 & 13.5 & 0.0 & 84.4 & 9.9 & 0.5 & 0.016 \\
+harness & phi-4 & full-enum-consistency & 50.5 & 0.0 & 46.9 & 20.8 & 0.5 & 76.0 & 15.1 & 0.7 & 0.030 \\
+harness & phi-4 & full-enum-feedback & 41.7 & 1.0 & 18.2 & 36.5 & 13.5 & 0.0 & 15.1 & 3.0 & 0.030 \\
+harness & phi-4 & full-enum-none & 38.0 & 11.5 & 4.2 & 22.9 & 8.9 & 0.0 & 9.9 & 3.0 & 0.016 \\
+harness & mistral-small-3.2-24b-instruct & full-enum-block & 41.7 & 0.5 & 57.3 & 8.3 & 0.0 & 90.1 & 8.3 & 0.3 & 0.024 \\
+harness & mistral-small-3.2-24b-instruct & full-enum-consistency & 51.0 & 0.5 & 47.9 & 18.2 & 0.0 & 79.7 & 18.2 & 0.6 & 0.045 \\
+harness & mistral-small-3.2-24b-instruct & full-enum-feedback & 44.3 & 4.2 & 9.4 & 31.8 & 10.4 & 0.0 & 18.2 & 3.0 & 0.045 \\
+harness & mistral-small-3.2-24b-instruct & full-enum-none & 36.5 & 11.5 & 0.0 & 17.7 & 8.3 & 0.0 & 8.3 & 3.0 & 0.024 \\
+harness & qwen3.5-9b & full-enum-block & 52.6 & 1.6 & 45.8 & 19.8 & 0.0 & 78.1 & 0.0 & 0.6 & 0.023 \\
+harness & qwen3.5-9b & full-enum-consistency & 54.7 & 2.1 & 43.2 & 21.9 & 0.0 & 75.5 & 0.0 & 0.7 & 0.041 \\
+harness & qwen3.5-9b & full-enum-feedback & 42.7 & 27.1 & 1.0 & 46.4 & 15.6 & 0.0 & 0.0 & 3.0 & 0.041 \\
+harness & qwen3.5-9b & full-enum-none & 40.6 & 29.7 & 1.0 & 38.5 & 12.0 & 0.0 & 0.0 & 2.9 & 0.023 \\
+\hline
+\end{tabular}
+\caption{Counterfactual split (originals and edited variants pooled): all configurations (\%), both views.}
+\label{tab:all-counterfactual}
+\end{table*}

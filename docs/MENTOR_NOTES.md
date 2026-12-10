@@ -5,8 +5,39 @@ From Miranda. Rough notes, not a paper. Repo: https://github.com/MirandaCavalie/
 ## Status
 
 - Pilots are done. The scorer is audited (`pilots/scorer_audit.py` reproduces the numbers below). The strict "complete justification" metric is demoted (Q2).
-- Benchmark v2, harness v2 and analysis are built and tested (72 unit tests). The v2 run started Dec 8 at night: main grid, counterfactual, think, order, judge, larger models, repeat, annotators. Total estimated cost is about $5–8.
-- Draft: `paper/main.tex`, reframed (see below). Results go in when the run finishes.
+- The v2 run finished on Dec 9. It covers the main grid (6 models × 16 configs × 288 test episodes), counterfactual, reasoning on, evidence-first ordering, an LLM-judge gate, two larger models, a repeat run, and LLM annotators. No cells are missing, and total spend was about $8.6.
+- Draft: `paper/main.tex` now has the results. Still open: George's human labels, and a compile check for the 4-page limit.
+
+## Results in one screen (R=full, C=enum, 288 test episodes)
+
+1. **Open models without reasoning are near chance.** All score 29–39%, including gpt-oss-120b and Qwen3-235B. Chance is 33%, and an oracle that knows the designated source gets 100%.
+   - Gemini 3.1 Pro gets 50/50 on the labeling subset, so the task is solvable and the gold is right. Sonnet 4.6 without thinking gets 26/50.
+   - Errors are record-selection errors. 94% of DeepSeek's wrong answers (71–79% for four small models) follow a non-decisive record the model itself cited, usually a stale or post-review-date revision.
+2. **Decisions barely follow the evidence (counterfactual split).** When I edit the decisive record, the gold always changes. Yet the decision stays identical in 67–83% of pairs, and moves to the new gold in only 8–17%.
+3. **Constrained citations change nothing.** With bare-ID examples in the prompt, enum and free are equivalent within ±5 points on accuracy and WCR for all 6 models (TOST p < .001).
+4. **The decision–evidence check prevents wrongful clearances mostly by abstention.**
+
+   | Small models, mean | Acc | WCR | Unnecessary review | Forced |
+   |---|---|---|---|---|
+   | none | 33.8 | 19.0 | 11.5 | – |
+   | feedback only (model's own 2nd answer) | 39.5 | 6.4 | 27.6 | – |
+   | block only (abstain, no feedback) | 43.1 | 0.6 | 54.8 | 86.8 |
+   | consistency (executed) | 46.0 | 0.9 | 50.5 | 79.7 |
+
+   - Qwen3.5-9B ignores the feedback: WCR goes 31.2 → 28.5. The gated 3.1% is about 90% forced abstention.
+   - Gemma and Llama respond by escalating, with more than half of their answers becoming `NEEDS_REVIEW`. For Llama, a contentless placebo does the same.
+   - Only DeepSeek-V3.2 turns feedback into correct decisions: 35.8 → 59.4. With reasoning it goes 54.5 → 85.4 (own answer) and 96.9 (executed).
+5. **Other conditions.**
+   - Asking for evidence before the decision roughly doubles small-model WCR (19.0 → 36.2) without changing accuracy.
+   - The LLM-judge gate lowers WCR only to 11.1%, versus 0.9% for the deterministic check, and does not raise accuracy.
+   - Qwen3.5-9B with reasoning exhausts its 16k-token budget in 70% of episodes, but is right on 46 of the 64 answers it completes.
+   - Repeat run: the same decision in 571/576 cases.
+
+Preregistered hypotheses:
+- H1 holds for accuracy and WCR, but the decisive-citation gain disappeared once the prompt fixed the format.
+- H2 and H3 hold for WCR, but mostly through abstention (point 4).
+- H4 holds: filtering adds 8–12 accuracy points and no WCR reduction.
+- H5 holds: gated WCR is the same on paraphrase as on reference.
 
 ### What changed after an internal audit (Dec 8)
 
@@ -152,7 +183,7 @@ Why the placebo exists:
 - Forced abstentions, invalid outputs, cost, latency
 - Expected cost: wrongful clearance = 10, unnecessary review = 1, wrong hold = 3. Sensitivity analysis over the ratio.
 
-Safety–accuracy trade-off: forcing `NEEDS_REVIEW` lowers WCR but raises unnecessary review. The expected-cost metric makes that trade explicit. I plan to plot WCR against unnecessary-review rate for each config (planned), so the trade-off curve is visible per model. The cost weights are my choice, so the sensitivity analysis matters.
+Safety–accuracy trade-off: forcing `NEEDS_REVIEW` lowers WCR but raises unnecessary review. The expected-cost metric makes that trade explicit. The per-config WCR vs unnecessary-review points are in `analysis/out/main/tradeoff.csv`; the paper reports them as a table to save space. The cost weights are my choice, so the sensitivity analysis matters.
 
 ## 5. Experimental design
 
@@ -167,7 +198,7 @@ Safety–accuracy trade-off: forcing `NEEDS_REVIEW` lowers WCR but raises unnece
 
 Why these tests: outcomes are binary and paired on the same episodes, but the three arms of a root are strongly correlated (in v1, 127 of 156 roots had all three arms agree), so episode-level McNemar overstates n. The permutation test and the bootstrap both resample roots.
 
-Cost: about $5–8 for everything (estimate from live prices); the stopped v1 run cost $0.58. The spend cap is $60.
+Cost: about $8.6 for everything, including the stopped v1 run ($0.58). The spend cap was $60.
 
 Preregistered hypotheses:
 
@@ -183,6 +214,7 @@ The design was frozen on 2026-12-08 and revised the same day after the audit, be
 
 ## Where I'd love your feedback
 
-1. **Design and stats for SRW:** is the design and stats strong enough for the SRW? Where would you push back?
-2. **Positioning:** how does this sit against CoT-faithfulness and citation-faithfulness work? The closest I know is Turpin et al. (2023), "Language Models Don't Always Say What They Think." It shows that chain-of-thought explanations can systematically misrepresent what drives a model's answer. My claim is narrower: the cited evidence is not what drives the decision. Is that framing right?
-3. **Structure for 4 pages with 16 configs:** how would you lay out the results so 16 configs fit in 4 pages?
+1. **Framing:** the strongest result is that the gate works mostly by abstention, and that decisions don't follow evidence edits. Is "citation validity ≠ grounding; report gate effects net of abstention" the right headline for an SRW paper, or is it too negative?
+2. **Positioning:** how does this sit against CoT-faithfulness and citation-faithfulness work (Turpin et al. 2023; Kim et al. 2026, "Cited but Not Causal")? My claim is about actions: the cited evidence is not what drives the decision.
+3. **Space:** the draft has about 2,300 words of body text plus 4 tables, so it is probably slightly over 4 pages. What would you cut first: related work, the reasoning/scale/order/judge table, or the per-model main table?
+4. **Reasoning:** only DeepSeek with reasoning uses the check as intended. Is it worth spending more to rerun Qwen3.5-9B with a larger token budget, or is it enough to report this as a limitation?

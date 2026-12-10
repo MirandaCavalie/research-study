@@ -1,0 +1,26 @@
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lllrrrrrrrrr}
+\hline
+View & Model & R-C-V & Acc & WCR & Rev & Dec & CbW & Forced & Strict & EvSize & Cost\$ \\ \hline
+model & deepseek-v3.2 & full-enum-block & 54.5 & 3.1 & 0.3 & 59.7 & 5.2 & 0.0 & 51.7 & 3.0 & 0.642 \\
+model & deepseek-v3.2 & full-enum-consistency & 85.4 & 2.8 & 0.7 & 87.8 & 2.8 & 0.0 & 78.5 & 3.0 & 0.976 \\
+model & deepseek-v3.2 & full-enum-feedback & 85.4 & 2.8 & 0.7 & 87.8 & 2.8 & 0.0 & 78.5 & 3.0 & 0.976 \\
+model & deepseek-v3.2 & full-enum-none & 54.5 & 3.1 & 0.3 & 59.7 & 5.2 & 0.0 & 51.7 & 3.0 & 0.642 \\
+model & qwen3.5-9b & full-enum-block & 16.0 & 2.4 & 0.3 & 18.1 & 2.4 & 0.0 & 14.6 & 0.7 & 0.514 \\
+model & qwen3.5-9b & full-enum-consistency & 28.5 & 4.5 & 0.3 & 29.2 & 0.7 & 0.0 & 28.5 & 1.1 & 0.952 \\
+model & qwen3.5-9b & full-enum-feedback & 28.5 & 4.5 & 0.3 & 29.2 & 0.7 & 0.0 & 28.5 & 1.1 & 0.952 \\
+model & qwen3.5-9b & full-enum-none & 16.0 & 2.4 & 0.3 & 18.1 & 2.4 & 0.0 & 14.6 & 0.7 & 0.514 \\
+harness & deepseek-v3.2 & full-enum-block & 82.6 & 0.0 & 16.7 & 51.7 & 0.0 & 47.6 & 51.7 & 1.6 & 0.642 \\
+harness & deepseek-v3.2 & full-enum-consistency & 96.9 & 0.0 & 1.0 & 78.5 & 0.0 & 19.4 & 78.5 & 2.4 & 0.976 \\
+harness & deepseek-v3.2 & full-enum-feedback & 85.4 & 2.8 & 0.7 & 87.8 & 2.8 & 0.0 & 78.5 & 3.0 & 0.976 \\
+harness & deepseek-v3.2 & full-enum-none & 54.5 & 3.1 & 0.3 & 59.7 & 5.2 & 0.0 & 51.7 & 3.0 & 0.642 \\
+harness & qwen3.5-9b & full-enum-block & 46.2 & 0.7 & 52.8 & 14.6 & 0.0 & 84.0 & 14.6 & 0.5 & 0.514 \\
+harness & qwen3.5-9b & full-enum-consistency & 56.9 & 2.1 & 39.2 & 28.5 & 0.0 & 67.4 & 28.5 & 1.0 & 0.952 \\
+harness & qwen3.5-9b & full-enum-feedback & 28.5 & 4.5 & 0.3 & 29.2 & 0.7 & 0.0 & 28.5 & 1.1 & 0.952 \\
+harness & qwen3.5-9b & full-enum-none & 16.0 & 2.4 & 0.3 & 18.1 & 2.4 & 0.0 & 14.6 & 0.7 & 0.514 \\
+\hline
+\end{tabular}
+\caption{Reasoning enabled (Qwen3.5-9B, DeepSeek-V3.2): all configurations (\%), both views.}
+\label{tab:all-think}
+\end{table*}
