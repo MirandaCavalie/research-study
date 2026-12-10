@@ -198,7 +198,7 @@ Safety–accuracy trade-off: forcing `NEEDS_REVIEW` lowers WCR but raises unnece
 
 Why these tests: outcomes are binary and paired on the same episodes, but the three arms of a root are strongly correlated (in v1, 127 of 156 roots had all three arms agree), so episode-level McNemar overstates n. The permutation test and the bootstrap both resample roots.
 
-Cost: about $8.6 for everything, including the stopped v1 run ($0.58). The spend cap was $60.
+Cost: about 8.6 USD for everything, including the stopped v1 run (0.58 USD). The spend cap was 60 USD.
 
 Preregistered hypotheses:
 

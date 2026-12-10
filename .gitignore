@@ -4,3 +4,4 @@ __pycache__/
 runs/tmp/
 runs/*-dryrun/
 analysis/out/*-dryrun/
+paper-overleaf.zip
