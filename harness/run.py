@@ -4,7 +4,7 @@
   python3 -m harness.run --condition main --estimate           # main | counterfactual | order | think | judge | scale | repeat
                                                                # | competent | resolved | selfcons
   python3 -m harness.run --condition main                      # -> runs/main/
-  python3 -m harness.run --condition think                     # -> runs/think/ (reasoning on, 4096 tokens)
+  python3 -m harness.run --condition think                     # -> runs/think/ (reasoning on, 16k-token budget)
   python3 -m harness.run --annotate --split test --episodes-file ids.txt
 
 V arms `block` and `feedback` are NOT run: analysis derives them exactly from the `consistency` rows
