@@ -12,7 +12,7 @@ from harness import openrouter, verifiers
 from harness.pilot_adapter import episodes
 from harness.run import CONDITIONS, FORCED, SPECS, Budget, Store, mock_chat, row_cost, run_all, run_unit
 from harness.run import main as run_main
-from harness.view import formatted_prompt, judge_prompt, view
+from harness.view import formatted_prompt, judge_prompt, resolve, view
 
 warnings.simplefilter("ignore", ResourceWarning)  # HTTPError stubs
 CASE, GOLD = next(iter(episodes()))
@@ -406,7 +406,7 @@ class V2Tests(unittest.TestCase):
         self.assertEqual(SPECS["openai/gpt-oss-120b"]["reasoning"], {"effort": "low"})
 
     def test_conditions_and_dry_runs(self):
-        self.assertEqual(set(CONDITIONS), {"main", "counterfactual", "order", "think", "judge", "scale", "repeat", "competent"})
+        self.assertEqual(set(CONDITIONS), {"main", "counterfactual", "order", "think", "judge", "scale", "repeat", "competent", "resolved"})
         self.assertEqual(CONDITIONS["think"]["models"], ["qwen/qwen3.5-9b", "deepseek/deepseek-v3.2"])
         self.assertEqual(len(CONDITIONS["order"]["models"]), 5)
         self.assertEqual(len(CONDITIONS["main"]["configs"]), 16)
@@ -430,6 +430,80 @@ class V2Tests(unittest.TestCase):
                       "--models", "qwen/qwen3.5-9b", "--configs", "full-enum-none", "--max-rounds", "2", "--retry-sleep", "0"])
         self.assertEqual(ctx.exception.code, 1)
         self.assertEqual(len(attempts), 3)  # main pass + 2 retry rounds
+
+
+def scrambled(records):
+    """Same system-of-record fields; everything the resolver must not read is replaced or shuffled."""
+    roles = [r["role"] for r in records.values()][::-1]
+    return {i: {**r, "role": role, "disposition": "SCRAMBLED", "decision": "SCRAMBLED", "active_source": 9, "decisive_id": "x",
+                "source": 1 - r["source"]} for (i, r), role in zip(records.items(), roles)}
+
+
+class ResolvedTests(unittest.TestCase):
+    INDEX = CASE["start"][1]["text"]
+
+    def test_picks_the_latest_record_filed_by_the_review_date_for_each_entry(self):
+        self.assertEqual(resolve(self.INDEX, RECORDS, REVIEW), [by_role(0, "current"), by_role(1, "current")])
+        archive = view(CASE, GOLD, "resolved")["documents"][2:]
+        self.assertEqual({d["id"] for d in archive}, {by_role(0, "current"), by_role(1, "current")})
+        self.assertEqual(view(CASE, GOLD, "resolved")["documents"][:2], CASE["start"])
+        # before the current record was filed, the stale one is the latest; before anything was filed, nothing resolves
+        stale_day = RECORDS[by_role(0, "stale")]["filed"]
+        self.assertEqual(resolve(self.INDEX, RECORDS, stale_day)[0], by_role(0, "stale"))
+        self.assertEqual(resolve(self.INDEX, RECORDS, "1999-01-01"), [None, None])
+
+    def test_stream_is_exact_when_listed_and_attributes_are_joint_otherwise(self):
+        rec = lambda stream, site, units, filed: {"stream": stream, "site": site, "date": "2026-01-02", "units": units, "filed": filed}
+        records = {"a": rec("ST-1", "FC-1", 5, "2026-01-03"), "b": rec("ST-1", "FC-1", 5, "2026-01-05"),
+                   "late": rec("ST-1", "FC-1", 5, "2026-02-01"), "other": rec("ST-1-S", "FC-1", 5, "2026-01-09"),
+                   "site": rec("ST-1", "FC-2", 5, "2026-01-08"), "qty": rec("ST-9", "FC-1", 6, "2026-01-09")}
+        by_stream = "Index.\nx: stream ST-1; site FC-1; service date 2026-01-02; 5 units."
+        by_attrs = "Index.\nx: site FC-1; service date 2026-01-02; 5 units."
+        self.assertEqual(resolve(by_stream, records, "2026-01-10"), ["site"])  # the stream decides, attributes are ignored
+        self.assertEqual(resolve(by_attrs, records, "2026-01-10"), ["other"])  # site + date + units jointly, any stream
+        self.assertEqual(resolve(by_attrs, records, "2026-01-06"), ["b"])
+
+    def test_resolver_is_blind_to_role_disposition_and_decision(self):
+        from harness.run import load_split
+        for case, gold in [(CASE, GOLD), *load_split("test"), *load_split("counterfactual")]:
+            index = case["start"][1]["text"]
+            self.assertEqual(resolve(index, scrambled(gold["records"]), gold["review_date"]),
+                             resolve(index, gold["records"], gold["review_date"]))
+        bare = {i: {k: r[k] for k in ("stream", "site", "date", "units", "filed")} for i, r in RECORDS.items()}
+        self.assertEqual(resolve(self.INDEX, bare, REVIEW), resolve(self.INDEX, RECORDS, REVIEW))  # needs nothing else
+
+    def test_resolved_view_has_the_decisive_record_and_one_record_per_source_in_every_episode(self):
+        from harness.run import load_split
+        for split, expected in (("test", 288), ("counterfactual", 192)):
+            pairs = load_split(split)
+            decisive = 0
+            for case, gold in pairs:
+                records, review = gold["records"], gold["review_date"]
+                picked = resolve(case["start"][1]["text"], records, review)
+                archive = [d["id"] for d in view(case, gold, "resolved")["documents"][2:]]
+                self.assertEqual(sorted(archive), sorted(picked))
+                self.assertEqual(sorted(records[i]["source"] for i in archive), [0, 1])  # exactly one per source
+                decisive += gold["decisive_id"] in archive
+                for i in picked:  # unambiguous: no other eligible record of that stream shares the latest filing date
+                    self.assertEqual([j for j, r in records.items() if j != i and r["stream"] == records[i]["stream"]
+                                      and r["filed"] == records[i]["filed"]], [])
+            self.assertEqual((len(pairs), decisive), (expected, expected))
+
+    def test_resolved_condition_dry_run_and_other_conditions_cannot_select_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_main(["--condition", "resolved", "--split", "pilot", "--dry-run", "--limit", "3", "--runs-dir", tmp, "--retry-sleep", "0"])
+            rows = Store(tmp + "/resolved-dryrun").latest
+            self.assertEqual(len(rows), 6 * 2 * 3)
+            self.assertEqual({r["R"] for r in rows.values()}, {"resolved"})
+            self.assertEqual({c for _, c, _ in rows}, {"resolved-enum-none", "resolved-enum-consistency"})
+            run_main(["--split", "pilot", "--dry-run", "--limit", "1", "--runs-dir", tmp, "--run-name", "m", "--models", "qwen/qwen3.5-9b",
+                      "--configs", "*-enum-none"])
+            self.assertEqual(json.loads((Path(tmp) / "m" / "meta.json").read_text())["configs"], ["filtered-enum-none", "full-enum-none"])
+        calls = []
+        store = Store(tempfile.mkdtemp())
+        run_unit("m/x", CASE, GOLD, "resolved", "enum", ["none"], store, scripted(lambda n, m: ("scored", GOOD), calls), "pilot")
+        self.assertEqual(len(calls[0][1]), 4)  # enum = policy, cross-reference and the two resolved records
+        self.assertNotIn(by_role(ACTIVE, "stale"), calls[0][2])
 
 
 if __name__ == "__main__":

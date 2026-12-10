@@ -2,6 +2,7 @@
 
   python3 -m harness.run --split pilot --dry-run --limit 5
   python3 -m harness.run --condition main --estimate           # main | counterfactual | order | think | judge | scale | repeat
+                                                               # | competent | resolved
   python3 -m harness.run --condition main                      # -> runs/main/
   python3 -m harness.run --condition think                     # -> runs/think/ (reasoning on, 4096 tokens)
   python3 -m harness.run --annotate --split test --episodes-file ids.txt
@@ -32,6 +33,9 @@ RETRIEVAL, CITATIONS, CHECKS = ("full", "filtered"), ("free", "enum"), ("none", 
 ALL_CHECKS = (*CHECKS, "judge")
 CONFIGS = [f"{r}-{c}-{v}" for r in RETRIEVAL for c in CITATIONS for v in CHECKS]  # the 16-cell factorial
 ALL_CONFIGS = CONFIGS + [f"{r}-{c}-judge" for r in RETRIEVAL for c in CITATIONS]
+# R=resolved (deterministic record resolution, view.resolve) is kept out of RETRIEVAL so the 16-cell factorial and
+# the --configs globs of the earlier conditions are unchanged; only the `resolved` condition can select these.
+RESOLVED = ["resolved-enum-none", "resolved-enum-consistency"]
 JUDGE_MODEL = "deepseek/deepseek-v3.2"  # pinned to the same route as the main DeepSeek runs
 THINK_MAX_TOKENS = 16000  # Qwen3.5-9B thinking overran 4096 in smoke (finish_reason=length)
 # route = (OpenRouter provider tag, provider name reported in responses); price = USD per (prompt, completion) token.
@@ -75,6 +79,8 @@ CONDITIONS = {
     "competent": dict(split="counterfactual", models=["deepseek/deepseek-v3.2", "openai/gpt-oss-120b",
                       "qwen/qwen3.5-397b-a17b", "google/gemini-3.1-pro-preview"], configs=EN,
                       opts={"think": True, "effort": "high"}),
+    # Let code pick the record: the model sees only the latest matching record per cross-reference entry.
+    "resolved": dict(split="test", models=list(MODELS), configs=RESOLVED),
 }
 
 
@@ -350,7 +356,8 @@ def main(argv=None):
     if bad := [m for m in models if m not in SPECS]:
         p.error(f"unknown models: {bad}")
     patterns = ["full-enum-none"] if a.annotate else (a.configs.split(",") if a.configs else cond["configs"])
-    configs = [c for c in ALL_CONFIGS if any(fnmatch(c, pat) for pat in patterns)]
+    pool = ALL_CONFIGS + [c for c in cond["configs"] if c not in ALL_CONFIGS]  # resolved-*: only in its own condition
+    configs = [c for c in pool if any(fnmatch(c, pat) for pat in patterns)]
     if not configs:
         p.error("no configuration matches --configs")
     cases = load_split(split)

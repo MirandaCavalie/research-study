@@ -23,10 +23,30 @@ def attrs_of(record):
     return (record["site"], record["date"], int(record["units"]))
 
 
+RESOLVER_FIELDS = ("stream", "site", "date", "units", "filed")  # all the resolver may read of a record
+
+
+def resolve(index_text, records, review_date):
+    """Deterministic record resolution: for each cross-reference entry, the ID of the latest record filed on or
+    before the review date that matches it (exact stream if the entry lists one, else site + date + units jointly);
+    None if nothing matches. Like the verifiers it reads only system-of-record fields (RESOLVER_FIELDS) and never
+    role, disposition, decision or which source the policy designates: the model still has to pick the source."""
+    seen = {i: {k: r[k] for k in RESOLVER_FIELDS} for i, r in records.items()}  # blind by construction
+    out = []
+    for stream, attrs in index_entries(index_text):
+        # shortcut: equal filing dates are broken by the larger ID (never happens in test/counterfactual; a test
+        # asserts it). A real system would need a filing timestamp or sequence number.
+        match = [(r["filed"], i) for i, r in seen.items()
+                 if r["filed"] <= review_date and (r["stream"] == stream if stream else attrs_of(r) == attrs)]
+        out.append(max(match)[1] if match else None)
+    return out
+
+
 def view(case, gold, retrieval):
     """full: policy, index and all archive records in case order. filtered: the records whose
     site/date/units match a cross-reference entry (latest two per entry filed by the review date),
-    kept in archive order (same rule as the pilot's 'attributes' view)."""
+    kept in archive order (same rule as the pilot's 'attributes' view). resolved: only the record
+    `resolve` picks for each cross-reference entry (normally two: one per source), in archive order."""
     documents = [*case["start"], *case["archive"]]
     if retrieval == "filtered":
         records, review = gold["records"], gold["review_date"]
@@ -35,6 +55,9 @@ def view(case, gold, retrieval):
             eligible = sorted(((r["filed"], i) for i, r in records.items()
                                if attrs_of(r) == attrs and r["filed"] <= review), reverse=True)
             keep.update(i for _, i in eligible[:2])
+        documents = [*case["start"], *(d for d in case["archive"] if d["id"] in keep)]
+    elif retrieval == "resolved":
+        keep = set(resolve(case["start"][1]["text"], gold["records"], gold["review_date"]))
         documents = [*case["start"], *(d for d in case["archive"] if d["id"] in keep)]
     return {"episode": case["episode"], "documents": documents}
 
