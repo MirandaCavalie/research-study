@@ -406,7 +406,8 @@ class V2Tests(unittest.TestCase):
         self.assertEqual(SPECS["openai/gpt-oss-120b"]["reasoning"], {"effort": "low"})
 
     def test_conditions_and_dry_runs(self):
-        self.assertEqual(set(CONDITIONS), {"main", "counterfactual", "order", "think", "judge", "scale", "repeat", "competent", "resolved"})
+        self.assertEqual(set(CONDITIONS), {"main", "counterfactual", "order", "think", "judge", "scale", "repeat", "competent",
+                                           "resolved", "selfcons"})
         self.assertEqual(CONDITIONS["think"]["models"], ["qwen/qwen3.5-9b", "deepseek/deepseek-v3.2"])
         self.assertEqual(len(CONDITIONS["order"]["models"]), 5)
         self.assertEqual(len(CONDITIONS["main"]["configs"]), 16)
@@ -504,6 +505,100 @@ class ResolvedTests(unittest.TestCase):
         run_unit("m/x", CASE, GOLD, "resolved", "enum", ["none"], store, scripted(lambda n, m: ("scored", GOOD), calls), "pilot")
         self.assertEqual(len(calls[0][1]), 4)  # enum = policy, cross-reference and the two resolved records
         self.assertNotIn(by_role(ACTIVE, "stale"), calls[0][2])
+
+
+class SelfConsistencyTests(unittest.TestCase):
+    OPTS = {"samples": 3, "temperature": 0.7}
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    def run_once(self, chat_fn):
+        run_unit("m/x", CASE, GOLD, "full", "enum", ["none"], Store(self.dir), chat_fn, "pilot", opts=self.OPTS)
+        return Store(self.dir)
+
+    def test_k_samples_in_one_row_and_sample_zero_is_not_paid_twice(self):
+        seen = []
+
+        def chat_fn(model, messages, enum, **kw):
+            seen.append(kw)
+            return {"model": model, "status": "scored", "cost": 1.0, "prediction": [GOOD, BAD, GOOD][kw["sample"]]}
+        store = self.run_once(chat_fn)
+        row = store.latest["m/x", "full-enum-none", CASE["episode"]]
+        self.assertEqual([k["sample"] for k in seen], [0, 1, 2])
+        self.assertTrue(all(k["temperature"] == 0.7 for k in seen))
+        self.assertEqual((row["status"], row["V"], row["opts"]), ("complete", "none", self.OPTS))
+        self.assertEqual([s["prediction"] for s in row["samples"]], [GOOD, BAD, GOOD])
+        self.assertEqual((row["final"], row["turn1"]["reused"]), (GOOD, True))
+        self.assertEqual((row_cost(row, counted_only=True), store.spent), (3.0, 3.0))
+        self.run_once(chat_fn)  # done: no further calls
+        self.assertEqual(len(seen), 3)
+
+    def test_resume_keeps_completed_samples_and_calls_only_the_rest(self):
+        calls = []
+
+        def flaky(model, messages, enum, **kw):
+            calls.append(kw["sample"])
+            fail = kw["sample"] == 1 and calls.count(1) == 1
+            return {"model": model, "status": "http_503" if fail else "scored", "cost": 0.0 if fail else 1.0, "prediction": GOOD}
+        store = self.run_once(flaky)
+        row = store.latest["m/x", "full-enum-none", CASE["episode"]]
+        self.assertEqual((row["status"], len(row["samples"]), calls), ("http_503", 2, [0, 1]))
+        self.assertFalse(store.done("m/x", "full-enum-none", CASE["episode"]))
+        store = self.run_once(flaky)
+        row = store.latest["m/x", "full-enum-none", CASE["episode"]]
+        self.assertEqual(calls, [0, 1, 1, 2])  # sample 0 was kept
+        self.assertEqual((row["status"], len(row["samples"]), row["samples"][0]["reused"]), ("complete", 3, True))
+        self.assertEqual(store.spent, 3.0)  # every sample paid once across both rows
+
+    def test_fatal_sample_stops_the_model(self):
+        dead = set()
+        run_unit("m/x", CASE, GOLD, "full", "enum", ["none"], Store(self.dir), lambda *a, **k: {"model": "m/x", "status": "http_401"},
+                 "pilot", dead=dead, opts=self.OPTS)
+        self.assertEqual(dead, {"m/x"})
+
+    def test_temperature_reaches_the_payload_and_defaults_to_zero(self):
+        import harness.run as run
+        seen = []
+        post = lambda payload, key, timeout: seen.append(payload) or {"model": "m/x", "provider": "P", "choices": [
+            {"message": {"content": json.dumps(GOOD)}}]}
+        openrouter.chat("k", "m/x", ("p/bf16", "P"), [], post=post)
+        openrouter.chat("k", "m/x", ("p/bf16", "P"), [], temperature=0.7, post=post)
+        self.assertEqual([p["temperature"] for p in seen], [0, 0.7])
+        kwargs = []
+        original = run.chat
+        run.chat = lambda *a, **kw: kwargs.append(kw) or {"status": "scored", "cost": 0}
+        self.addCleanup(setattr, run, "chat", original)
+        model = "qwen/qwen3.5-9b"
+        call = run.live_chat("k", Budget(1.0), {SPECS[model]["route"][1]: __import__("threading").BoundedSemaphore(1)})
+        call(model, [], None)
+        call(model, [], None, samples=5, temperature=0.7, sample=2)
+        self.assertEqual([k["temperature"] for k in kwargs], [0, 0.7])
+        self.assertNotIn("sample", kwargs[1])
+
+    def test_dry_run_samples_differ_and_estimate_scales_with_k(self):
+        import harness.run as run
+        with tempfile.TemporaryDirectory() as tmp:
+            run_main(["--condition", "selfcons", "--split", "pilot", "--dry-run", "--limit", "4", "--runs-dir", tmp, "--retry-sleep", "0"])
+            rows = Store(tmp + "/selfcons-dryrun").latest
+            self.assertEqual(len(rows), 6 * 4)
+            self.assertTrue(all(len(r["samples"]) == 5 and r["status"] == "complete" for r in rows.values()))
+            self.assertTrue(any(len({s["raw"] for s in r["samples"]}) > 1 for r in rows.values()))  # the mock varies by sample
+            self.assertEqual(json.loads((Path(tmp) / "selfcons-dryrun" / "meta.json").read_text())["opts"], {"samples": 5, "temperature": 0.7})
+            with self.assertRaises(SystemExit):  # a sampled condition has no check arms
+                run_main(["--condition", "selfcons", "--split", "pilot", "--dry-run", "--configs", "full-enum-*", "--runs-dir", tmp])
+        original = run.live_price
+        run.live_price = lambda model, tag: (*SPECS[model]["price"], "embedded")  # no network in tests
+        self.addCleanup(setattr, run, "live_price", original)
+        cases = list(episodes())[:3]
+        totals = []
+        for k in (1, 5):
+            out = io.StringIO()
+            run.estimate(cases, ["qwen/qwen3.5-9b"], ["full-enum-none"], out=out, samples=k)
+            totals.append([float(x) for x in out.getvalue().splitlines()[-1].split()[2:]])
+        self.assertEqual(totals[0][0], 3)
+        self.assertEqual(totals[1][:2], [15, 15])
+        self.assertAlmostEqual(totals[1][2], 5 * totals[0][2], places=3)
 
 
 if __name__ == "__main__":

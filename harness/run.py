@@ -2,7 +2,7 @@
 
   python3 -m harness.run --split pilot --dry-run --limit 5
   python3 -m harness.run --condition main --estimate           # main | counterfactual | order | think | judge | scale | repeat
-                                                               # | competent | resolved
+                                                               # | competent | resolved | selfcons
   python3 -m harness.run --condition main                      # -> runs/main/
   python3 -m harness.run --condition think                     # -> runs/think/ (reasoning on, 4096 tokens)
   python3 -m harness.run --annotate --split test --episodes-file ids.txt
@@ -81,6 +81,8 @@ CONDITIONS = {
                       opts={"think": True, "effort": "high"}),
     # Let code pick the record: the model sees only the latest matching record per cross-reference entry.
     "resolved": dict(split="test", models=list(MODELS), configs=RESOLVED),
+    # Self-consistency abstention baseline: k samples per episode at temperature > 0, one row (see run_samples).
+    "selfcons": dict(split="test", models=list(MODELS), configs=["full-enum-none"], opts={"samples": 5, "temperature": 0.7}),
 }
 
 
@@ -130,7 +132,8 @@ class Store:
 
 def row_cost(row, counted_only=False):
     """Cost of a row's calls (turns and judge calls); counted_only skips turn 1 copies reused from another row."""
-    calls = [row.get("turn1"), row.get("turn2"), *((row.get(k) or {}).get("judge") for k in ("check1", "check2"))]
+    calls = [row.get("turn1"), row.get("turn2"), *((row.get(k) or {}).get("judge") for k in ("check1", "check2")),
+             *(row.get("samples") or [])]
     return sum((t.get("cost") or 0) for t in calls if t and not (counted_only and t.get("reused")))
 
 
@@ -162,7 +165,7 @@ def live_chat(key, budget, limits):
         with limits[spec["route"][1]]:
             budget.check()
             row = chat(key, model, spec["route"], messages, enum=enum, order=opts.get("order", False),
-                       judge=opts.get("judge", False), **kw)
+                       judge=opts.get("judge", False), temperature=opts.get("temperature", 0), **kw)
         budget.add(row.get("cost"))
         return row
     return call
@@ -187,6 +190,27 @@ def run_check(v, bundle, gold, prediction, chat_fn):
 FORCED = {"decision": "NEEDS_REVIEW", "clauses": [], "evidence": [], "missing": []}  # the harness cites nothing
 
 
+def run_samples(model, messages, enum, row, store, chat_fn, opts, dead):
+    """Self-consistency: opts["samples"] calls on the same prompt, stored in one row as row["samples"]. turn1/final
+    mirror sample 0 (marked reused so it is not paid twice), so the row also reads as an ordinary V=none row.
+    Resumable per sample: a retry keeps the samples that completed and calls only the rest."""
+    old = (store.latest.get((model, row["config"], row["episode"])) or {}).get("samples") or []
+    samples = []
+    for i in range(opts["samples"]):
+        kept = old[i] if i < len(old) and old[i]["status"] in COMPLETE else None
+        samples.append({**kept, "reused": True} if kept else chat_fn(model, messages, enum, **opts, sample=i))
+        if samples[-1]["status"] not in COMPLETE:
+            break
+    last = samples[-1]["status"]
+    row = {**row, "turn1": {**samples[0], "reused": True}, "samples": samples}
+    if last not in COMPLETE:
+        store.write({**row, "status": last})
+        if last not in TRANSIENT:
+            dead.add(model)
+        return
+    store.write({**row, "final": samples[0].get("prediction"), "status": "complete"})
+
+
 def run_unit(model, case, gold, retrieval, citations, checks, store, chat_fn, split, dead=None, opts=None):
     """One (model, R, C, episode): a single turn 1 shared by all selected V arms (temperature 0 makes
     turn 1 identical across V, so V contrasts are paired exactly), then each arm's check and follow-up.
@@ -201,6 +225,10 @@ def run_unit(model, case, gold, retrieval, citations, checks, store, chat_fn, sp
     pending = [v for v in checks if not store.done(model, f"{retrieval}-{citations}-{v}", case["episode"])]
     if not pending or model in dead:
         return
+    if opts.get("samples"):  # self-consistency (main() guarantees the only arm is V=none)
+        return run_samples(model, messages, enum, {**base, "config": f"{retrieval}-{citations}-none", "V": "none",
+                           "check1": None, "turn2": None, "check2": None, "forced_abstain": False, "final": None},
+                           store, chat_fn, opts, dead)
     prior = next((r["turn1"] for v in ALL_CHECKS if (r := store.latest.get((model, f"{retrieval}-{citations}-{v}", case["episode"])))
                   and r["turn1"]["status"] in COMPLETE), None)
     turn1 = {**prior, "reused": True} if prior else chat_fn(model, messages, enum, **opts)
@@ -298,16 +326,17 @@ def live_price(model, tag):
     return *SPECS[model]["price"], "embedded"
 
 
-def estimate(cases, models, configs, out=sys.stdout, think=False, name="run"):
+def estimate(cases, models, configs, out=sys.stdout, think=False, name="run", samples=1):
     """Call count and cost. Turn 1 is shared across V, so calls = units + follow-ups. Placebo always
     follows up; cite/consistency/judge follow up only on a failed check (expected 50%, bound 100%).
-    The judge adds one short call per check. think assumes ~1500 completion tokens per turn (max 4096)."""
+    The judge adds one short call per check. think assumes ~1500 completion tokens per turn (max 4096).
+    samples: self-consistency draws per episode; every call is paid in full (no prompt-cache discount assumed)."""
     combos = sorted({tuple(c.split("-")[:2]) for c in configs})
     arms = {rc: [c.split("-")[2] for c in configs if c.startswith("-".join(rc) + "-")] for rc in combos}
     total = [0.0] * 4
     comp_tokens = (1500, THINK_MAX_TOKENS) if think else (60, 60)
     print(f"[{name}] {len(cases)} episodes x {len(configs)} configs; prompt ~chars/4 tokens, "
-          f"{comp_tokens[0]} completion tokens/turn", file=out)
+          f"{comp_tokens[0]} completion tokens/turn" + (f"; {samples} samples per episode" if samples > 1 else ""), file=out)
     jpin, jcomp, _ = live_price(JUDGE_MODEL, SPECS[JUDGE_MODEL]["route"][0]) if any(c.endswith("judge") for c in configs) else (0, 0, "")
     for model in models:
         pin, comp, source = live_price(model, SPECS[model]["route"][0])
@@ -318,9 +347,9 @@ def estimate(cases, models, configs, out=sys.stdout, think=False, name="run"):
             for k in (0, 1):  # 0 = expected, 1 = upper bound
                 follow = sum(1.0 if v == "placebo" else (k or 0.5) for v in vs if v != "none")
                 judged = sum(1 + (k or 0.5) for v in vs if v == "judge")  # judge on turn 1, and on turn 2 after a failure
-                calls[k] += len(cases) * (1 + follow + judged)
-                cost[k] += sum(t * pin + comp_tokens[k] * comp + follow * ((t + 120) * pin + comp_tokens[k] * comp)
-                               + judged * (1000 * jpin + 20 * jcomp) for t in tokens)
+                calls[k] += samples * len(cases) * (1 + follow + judged)
+                cost[k] += samples * sum(t * pin + comp_tokens[k] * comp + follow * ((t + 120) * pin + comp_tokens[k] * comp)
+                                         + judged * (1000 * jpin + 20 * jcomp) for t in tokens)
         print(f"{model:36s} units={len(cases)*len(combos):5d} calls~{calls[0]:7.0f} (max {calls[1]:7.0f})  "
               f"cost~${cost[0]:7.2f} (max ${cost[1]:7.2f})  prices:{source}", file=out)
         total = [t + x for t, x in zip(total, (calls[0], calls[1], cost[0], cost[1]))]
@@ -360,6 +389,8 @@ def main(argv=None):
     configs = [c for c in pool if any(fnmatch(c, pat) for pat in patterns)]
     if not configs:
         p.error("no configuration matches --configs")
+    if opts.get("samples") and any(not c.endswith("-none") for c in configs):
+        p.error("a sampled (self-consistency) condition only runs V=none configs")
     cases = load_split(split)
     if cond.get("subset") and not a.annotate:  # repeat: one episode per root (the reference arm)
         cases = [x for x in cases if x[1]["arm"] == cond["subset"]]
@@ -370,7 +401,7 @@ def main(argv=None):
         cases = cases[:a.limit]
     name = "annotators" if a.annotate else (a.run_name or a.condition + ("-dryrun" if a.dry_run else ""))
     if a.estimate:
-        estimate(cases, models, configs, think=bool(opts.get("think")), name=name)
+        estimate(cases, models, configs, think=bool(opts.get("think")), name=name, samples=opts.get("samples", 1))
         return
     store = Store(a.runs_dir / name)
     budget = Budget(a.cap, store.spent)
