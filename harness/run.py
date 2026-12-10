@@ -60,7 +60,7 @@ ANNOTATORS = {
 }
 # Competent-regime models for the counterfactual re-test (reasoning on, high effort via the `competent` condition).
 STRONG = {
-    "qwen/qwen3.5-397b-a17b": dict(route=("deepinfra/fp8", "DeepInfra"), reasoning_off=False, max_tokens=768, price=(4.5e-7, 3e-6)),
+    "qwen/qwen3.5-397b-a17b": dict(route=("parasail/fp8", "Parasail"), reasoning_off=False, max_tokens=768, price=(5e-7, 3.6e-6)),  # DeepInfra returned 429 in smoke
 }
 SPECS = {**MODELS, **EXTRA, **ANNOTATORS, **STRONG}
 SMALL = [m for m in MODELS if m != "deepseek/deepseek-v3.2"]
