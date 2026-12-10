@@ -406,7 +406,7 @@ class V2Tests(unittest.TestCase):
         self.assertEqual(SPECS["openai/gpt-oss-120b"]["reasoning"], {"effort": "low"})
 
     def test_conditions_and_dry_runs(self):
-        self.assertEqual(set(CONDITIONS), {"main", "counterfactual", "order", "think", "judge", "scale", "repeat"})
+        self.assertEqual(set(CONDITIONS), {"main", "counterfactual", "order", "think", "judge", "scale", "repeat", "competent"})
         self.assertEqual(CONDITIONS["think"]["models"], ["qwen/qwen3.5-9b", "deepseek/deepseek-v3.2"])
         self.assertEqual(len(CONDITIONS["order"]["models"]), 5)
         self.assertEqual(len(CONDITIONS["main"]["configs"]), 16)

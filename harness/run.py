@@ -54,7 +54,11 @@ ANNOTATORS = {
     "anthropic/claude-sonnet-4.6": dict(route=("anthropic", "Anthropic"), reasoning_off=False, max_tokens=1024, price=(3e-6, 1.5e-5)),
     "google/gemini-3.1-pro-preview": dict(route=("google-ai-studio", "Google AI Studio"), reasoning_off=False, max_tokens=4096, price=(2e-6, 1.2e-5)),
 }
-SPECS = {**MODELS, **EXTRA, **ANNOTATORS}
+# Competent-regime models for the counterfactual re-test (reasoning on, high effort via the `competent` condition).
+STRONG = {
+    "qwen/qwen3.5-397b-a17b": dict(route=("deepinfra/fp8", "DeepInfra"), reasoning_off=False, max_tokens=768, price=(4.5e-7, 3e-6)),
+}
+SPECS = {**MODELS, **EXTRA, **ANNOTATORS, **STRONG}
 SMALL = [m for m in MODELS if m != "deepseek/deepseek-v3.2"]
 EN = ["full-enum-none", "full-enum-consistency"]
 # condition -> default split, models, configs, harness options, episode subset. Each writes its own runs/<condition>/.
@@ -67,6 +71,10 @@ CONDITIONS = {
     "judge": dict(split="test", models=SMALL, configs=["full-enum-none", "full-enum-judge"]),
     "scale": dict(split="test", models=list(EXTRA), configs=EN),
     "repeat": dict(split="test", models=list(MODELS), configs=["full-enum-none"], subset="reference"),
+    # Does the decision track the evidence once the model is competent? Reasoning on, high effort. Gemini last (costly).
+    "competent": dict(split="counterfactual", models=["deepseek/deepseek-v3.2", "openai/gpt-oss-120b",
+                      "qwen/qwen3.5-397b-a17b", "google/gemini-3.1-pro-preview"], configs=EN,
+                      opts={"think": True, "effort": "high"}),
 }
 
 
@@ -143,7 +151,8 @@ def live_chat(key, budget, limits):
         spec = SPECS[model]
         kw = dict(reasoning_off=spec["reasoning_off"], reasoning=spec.get("reasoning"), max_tokens=spec["max_tokens"])
         if opts.get("think"):
-            kw.update(reasoning_off=False, reasoning={"enabled": True, "effort": "low"}, max_tokens=THINK_MAX_TOKENS)
+            kw.update(reasoning_off=False, reasoning={"enabled": True, "effort": opts.get("effort", "low")},
+                      max_tokens=THINK_MAX_TOKENS)
         with limits[spec["route"][1]]:
             budget.check()
             row = chat(key, model, spec["route"], messages, enum=enum, order=opts.get("order", False),
