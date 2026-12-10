@@ -87,10 +87,10 @@ def _once(payload, key, row, route, model, timeout, post, fields=FIELDS):
 
 
 def chat(key, model, route, messages, *, enum=None, reasoning_off=False, reasoning=None, order=False, judge=False,
-         max_tokens=768, timeout=60, retries=4, post=_post, sleep=time.sleep):
+         max_tokens=768, temperature=0, timeout=60, retries=4, post=_post, sleep=time.sleep):
     """route = (provider_tag, reported_provider_name). Returns a row dict; row["status"] is the outcome.
     reasoning: explicit OpenRouter reasoning object (think / effort); overrides reasoning_off."""
-    payload = {"model": model, "messages": messages, "response_format": schema(enum, order, judge), "temperature": 0,
+    payload = {"model": model, "messages": messages, "response_format": schema(enum, order, judge), "temperature": temperature,
                "max_tokens": max_tokens,
                "provider": {"only": [route[0]], "allow_fallbacks": False, "require_parameters": True}}
     if reasoning is not None:
