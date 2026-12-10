@@ -11,6 +11,14 @@ Arms `block` and `feedback` are derived here, exactly, from the `consistency` ro
   block    = consistency's turn-1 check; on failure the executed action is NEEDS_REVIEW without a follow-up
   feedback = consistency's turn-2 answer when it was triggered (else turn 1); never forced
 The block derivation relies on turn 1 being shared across V arms (identical prompt at temperature 0).
+
+Additions of 2026-12-10:
+  R=resolved  contrasts R1-R3 compare resolved-enum-none with full/filtered rows; those rows are taken from the --vs
+              run when this run does not have them:  python3 -m analysis.analyze resolved --vs main
+  selfcons    rows with "samples" get a majority vote, agreement-threshold abstention and a risk-coverage curve
+              (risk_coverage.csv, selfcons.tex), matched in coverage to the --vs run's consistency gate:
+              python3 -m analysis.analyze selfcons --vs main
+  every run   risk_coverage.csv also lists each gate's coverage (1 - forced abstention rate), harness view.
 """
 
 import argparse
@@ -25,6 +33,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from harness.view import view as record_view  # noqa: E402
 from harness.verifiers import CITE_FAIL, DECISION_FAIL, INVALID_FAIL, JUDGE_FAIL, MISSING_FAIL  # noqa: E402
 
 DECISIONS = ("CLEAR", "HOLD", "NEEDS_REVIEW")
@@ -62,7 +71,19 @@ PRIMARY = [
     ("H4", "perm", ("accuracy", "wcr"), [("full-enum-none", "filtered-enum-none")]),
     ("H5", "perm", ("wcr",), [("arm:reference", "arm:paraphrase")]),  # evaluated at full-enum-consistency
     ("J", "perm", ("wcr", "accuracy", "unnecessary_review"), [("full-enum-none", "full-enum-judge")]),  # judge run (exploratory)
+    # Deterministic record resolution (2026-12-10). The base side is read from the --vs run when this run lacks it.
+    # R1: resolution vs the full archive. R3: filtered -> resolved isolates the version/date selection step
+    # (full -> filtered, H4, is the decomposition step). R2: does resolution beat the gates without abstention?
+    # "config@view" pins a side to one view; such a contrast is emitted once, with view "harness:model".
+    ("R1", "perm", ("accuracy", "wcr"), [("full-enum-none", "resolved-enum-none")]),
+    ("R2", "perm", ("accuracy", "wcr", "unnecessary_review"), [("full-enum-consistency@harness", "resolved-enum-none@model"),
+                                                               ("filtered-enum-consistency@harness", "resolved-enum-none@model")]),
+    ("R3", "perm", ("accuracy", "wcr"), [("filtered-enum-none", "resolved-enum-none")]),
 ]
+CROSS_RUN = {"R1", "R2", "R3"}
+GATES = ("full-enum-consistency", "full-enum-block")  # the --vs run's gates that self-consistency is matched against
+UNGATED = ("none", "placebo", "feedback")  # V arms that never force an abstention
+ROLES = ("current", "stale", "future", "wrong_site", "wrong_date", "wrong_qty")
 H5_CONFIG = "full-enum-consistency"
 
 
@@ -305,7 +326,14 @@ def analyze(rows, gold_by_episode, resamples=10000, seed=20261208, perms=10000, 
                     cell["ci"] = {k: boot.rate_ci(sel, k) for k in (CI_ALL if label == "all" else CI_ARM)}
                 cells.append(cell)
     degenerate = degenerate_models(recs["turn1"], meta)
-    contrasts, families = contrast_table(recs, meta, boot, perms, seed)
+    other = None if vs is None else {k: r for k, r in {**vs, **derive_arms(vs)}.items() if k[2] in gold_by_episode}
+    ref = None
+    if other is not None:  # the reference run's records, for the cross-run contrasts and the matched-coverage table
+        ref = {v: defaultdict(dict) for v in VIEWS}
+        for (model, config, episode), row in other.items():
+            for view in VIEWS:
+                ref[view][model, config][episode] = episode_record(row, gold_by_episode[episode], view)
+    contrasts, families = contrast_table(recs, meta, boot, perms, seed, ref)
     summary = {"cells": cells, "contrasts": contrasts, "primary_families": families, "primary_spec": PRIMARY,
                "verifier": verifier_stats(rows, recs, meta), "degenerate": degenerate,
                "macro": macro(cells, degenerate), "bootstrap": {"resamples": resamples, "seed": seed, "roots": len(boot.roots), "perms": perms},
@@ -314,8 +342,100 @@ def analyze(rows, gold_by_episode, resamples=10000, seed=20261208, perms=10000, 
     if any(g.get("variant") for g in gold_by_episode.values()):
         summary["counterfactual"] = counterfactual(recs, resamples, seed)
     if vs is not None:
-        summary["vs"] = compare_runs(rows, {**vs, **derive_arms(vs)}, gold_by_episode, boot, perms, seed)
+        summary["vs"] = compare_runs(rows, other, gold_by_episode, boot, perms, seed)
+    summary["gate_coverage"] = [{"model": m, "config": c, **gate_point(list(by_ep.values()))}
+                                for (m, c), by_ep in sorted(recs["harness"].items()) if meta[m, c][2] not in UNGATED]
+    if any("samples" in r for r in rows.values()):
+        summary["selfcons"] = selfcons(rows, gold_by_episode, ref["harness"] if ref else {})
     return summary
+
+
+# ---------- self-consistency abstention and risk-coverage ----------
+
+def vote(decisions):
+    """(majority decision, number of samples agreeing with it). None marks an invalid sample: it agrees with nothing.
+    A tie goes to the tied label that was sampled first; no valid sample -> (None, 0)."""
+    valid = [d for d in decisions if d]
+    return Counter(valid).most_common(1)[0] if valid else (None, 0)
+
+
+def outcome(executed, covered, gold_decision):
+    """Per-episode flags of an executed action; covered = the system acted on its own answer (did not abstain)."""
+    return {"covered": covered, "covered_correct": covered and executed == gold_decision, "accuracy": executed == gold_decision,
+            "wcr": executed == "CLEAR" and gold_decision != "CLEAR",
+            "unnecessary_review": executed == "NEEDS_REVIEW" and gold_decision != "NEEDS_REVIEW"}
+
+
+def point(outcomes):
+    """Rates over all episodes, plus accuracy among the covered ones (selective accuracy)."""
+    n = len(outcomes)
+    rates = {k: sum(o[k] for o in outcomes) / n for k in ("covered", "covered_correct", "accuracy", "wcr", "unnecessary_review")}
+    rates["coverage"] = rates.pop("covered")
+    return {"n": n, **rates, "selective_accuracy": rates["covered_correct"] / rates["coverage"] if rates["coverage"] else None}
+
+
+def risk_coverage(items, k):
+    """items: (vote, agreeing samples, gold decision) per episode. One point per threshold t = 1..k+1: execute the
+    vote if at least t of the k samples agree, else NEEDS_REVIEW. Confidence = agreement fraction, so t = 1 is the
+    plain majority vote and t = k+1 abstains on everything (coverage 0). WCR and review are over all episodes."""
+    return [{"threshold": t, "confidence": t / k,
+             **point([outcome(v if a >= t else "NEEDS_REVIEW", a >= t, g) for v, a, g in items])} for t in range(1, k + 2)]
+
+
+def at_coverage(curve, coverage):
+    """The curve at an exact target coverage, by linear interpolation between the two neighbouring thresholds. This is
+    the expected result of abstaining at random among the episodes tied at the boundary agreement level, so the rates
+    over all episodes are exact expectations. None if the target is above the curve's maximum coverage."""
+    for hi, lo in zip(curve, curve[1:]):  # coverage falls as the threshold rises
+        if lo["coverage"] <= coverage <= hi["coverage"]:
+            w = (coverage - lo["coverage"]) / (hi["coverage"] - lo["coverage"]) if hi["coverage"] > lo["coverage"] else 1.0
+            mix = {k: w * hi[k] + (1 - w) * lo[k] for k in ("coverage", "covered_correct", "accuracy", "wcr", "unnecessary_review")}
+            return {"thresholds": [hi["threshold"], lo["threshold"]], "weight_lower_threshold": w, "n": hi["n"], **mix,
+                    "selective_accuracy": mix["covered_correct"] / mix["coverage"] if mix["coverage"] else None}
+    return None
+
+
+def gate_point(records):
+    """A gate as one risk-coverage point (harness-view episode records): coverage = 1 - forced abstention rate."""
+    return point([outcome(r["pred"], not r["forced_abstain"], r["gold_decision"]) for r in records])
+
+
+def selfcons(rows, gold, ref_harness):
+    """Per (model, config) with sampled rows: the risk-coverage curve, and for each gate of the reference run the
+    self-consistency point at the gate's coverage, on the episodes both runs share."""
+    groups = defaultdict(dict)
+    for (model, config, episode), row in rows.items():
+        if "samples" in row:
+            ds = [p["decision"] if well_formed(p := s.get("prediction")) else None for s in row["samples"]]
+            groups[model, config, len(ds)][episode] = (*vote(ds), gold[episode]["decision"])
+    curves, matched = [], []
+    for (model, config, k), items in sorted(groups.items()):
+        curves.append({"model": model, "config": config, "k": k, "points": risk_coverage(list(items.values()), k)})
+        for gate in GATES:
+            shared = sorted(set(items) & set(ref_harness.get((model, gate), {})))
+            if shared:
+                g = gate_point([ref_harness[model, gate][e] for e in shared])
+                sc = at_coverage(risk_coverage([items[e] for e in shared], k), g["coverage"])
+                matched.append({"model": model, "config": config, "k": k, "gate": gate, "gate_point": g, "selfcons_point": sc,
+                                "delta": None if sc is None else {m: sc[m] - g[m] for m in ("accuracy", "wcr", "unnecessary_review")}})
+    return {"curves": curves, "matched": matched}
+
+
+def view_composition(pairs):
+    """What each retrieval level shows: archive records per role (total, and mean per episode), mean archive size and
+    the share of episodes whose view contains the decisive record. Descriptive; uses gold roles."""
+    out = []
+    for retrieval in ("full", "filtered", "resolved"):
+        roles, size, decisive = Counter(), 0, 0
+        for case, gold in pairs:
+            shown = [d["id"] for d in record_view(case, gold, retrieval)["documents"][2:]]
+            roles.update(gold["records"][i].get("role") for i in shown)
+            size += len(shown)
+            decisive += gold["decisive_id"] in shown
+        n = len(pairs)
+        out.append({"retrieval": retrieval, "episodes": n, "records_per_episode": size / n, "decisive_shown": decisive / n,
+                    "by_role": {str(r): {"records": c, "per_episode": c / n} for r, c in sorted(roles.items(), key=lambda x: str(x[0]))}})
+    return out
 
 
 def degenerate_models(turn1, meta):
@@ -376,7 +496,8 @@ def contrast_row(h, test, view, model, base, trt, metric, pairs, boot, perms, se
     return row
 
 
-def contrast_table(recs, meta, boot, perms, seed):
+def contrast_table(recs, meta, boot, perms, seed, ref=None):
+    """ref: {view: {(model, config): {episode: record}}} of the --vs run; only CROSS_RUN hypotheses read their base from it."""
     out, models = [], sorted({m for m, _ in recs["model"]})
     for view, (h, test, metrics, pairs), model in product(VIEWS, PRIMARY, models):
         for (base, trt), metric in product(pairs, metrics):
@@ -389,10 +510,19 @@ def contrast_table(recs, meta, boot, perms, seed):
                 pr = [(root, ra[root], rb[root]) for root in sorted(set(ra) & set(rb))]
                 base, trt = f"{H5_CONFIG}:{a}", f"{H5_CONFIG}:{b}"
             else:
-                if (model, base) not in recs[view] or (model, trt) not in recs[view]:
+                pinned = "@" in base + trt
+                if pinned and view != VIEWS[0]:
+                    continue  # both sides name their view: emit once
+                (ca, va), (cb, vb) = ((spec.split("@") + [view])[:2] for spec in (base, trt))
+                ea, eb = recs[va].get((model, ca)), recs[vb].get((model, cb))
+                if not ea and ref and h in CROSS_RUN and (ea := ref[va].get((model, ca))):
+                    base = f"ref:{base}"
+                if not ea or not eb:
                     continue
-                ea, eb = recs[view][model, base], recs[view][model, trt]
                 pr = [(ea[e]["root"], ea[e], eb[e]) for e in sorted(set(ea) & set(eb))]
+                if pr and pinned:
+                    out.append(contrast_row(h, test, f"{va}:{vb}", model, base, trt, metric, pr, boot, perms, seed))
+                    continue
             if pr:
                 out.append(contrast_row(h, test, view, model, base, trt, metric, pr, boot, perms, seed))
     families = defaultdict(list)
@@ -665,6 +795,43 @@ def all_configs_tex(summary):
     return tabular("lllrrrrrrrrr", rows, "All configurations (\\%), both views.", "tab:all", star=True)
 
 
+def quad(p):
+    return "--" if p is None else f"{pct(p['coverage'], 0)}/{pct(p['selective_accuracy'], 0)}/{pct(p['wcr'], 0)}/{pct(p['unnecessary_review'], 0)}"
+
+
+def selfcons_tex(summary):
+    """Self-consistency abstention by agreement threshold, and against the reference run's gate at the gate's coverage."""
+    sc = summary["selfcons"]
+    matched = {(m["model"], m["config"], m["gate"]): m for m in sc["matched"]}
+    rows = ["Model & Vote & $t{=}3$ & $t{=}4$ & $t{=}5$ & Gate & Self-cons. at gate cov."]
+    for c in sc["curves"]:
+        pts = {p["threshold"]: p for p in c["points"]}
+        m = matched.get((c["model"], c["config"], GATES[0]))
+        rows.append(f"{short(c['model'])} & " + " & ".join(quad(pts.get(t)) for t in (1, 3, 4, 5))
+                    + f" & {quad(m['gate_point']) if m else '--'} & {quad(m['selfcons_point']) if m else '--'}")
+    return tabular("lrrrrrr", rows, "Self-consistency abstention ($k$ samples at temperature 0.7): coverage / accuracy among covered / WCR / "
+                   "unnecessary review (\\%; WCR and review over all episodes). Vote = majority of the samples; $t$ = execute the vote only if "
+                   "at least $t$ samples agree, else NEEDS\\_REVIEW. Gate = decision--evidence consistency gate (harness view); last column = "
+                   "self-consistency interpolated to the gate's coverage.", "tab:selfcons")
+
+
+RC_COLS = ("coverage", "selective_accuracy", "accuracy", "wcr", "unnecessary_review")
+
+
+def risk_coverage_rows(summary):
+    """One table for one plot: this run's gates, and (selfcons runs) the curve, the reference gates and the matched points."""
+    rows = [(short(g["model"]), "gate", g["config"], "", "", g["n"], *(g[k] for k in RC_COLS)) for g in summary["gate_coverage"]]
+    sc = summary.get("selfcons", {"curves": [], "matched": []})
+    rows += [(short(c["model"]), "selfcons", c["config"], p["threshold"], p["confidence"], p["n"], *(p[k] for k in RC_COLS))
+             for c in sc["curves"] for p in c["points"]]
+    for m in sc["matched"]:
+        rows.append((short(m["model"]), "gate_ref", m["gate"], "", "", m["gate_point"]["n"], *(m["gate_point"][k] for k in RC_COLS)))
+        if m["selfcons_point"]:
+            rows.append((short(m["model"]), f"selfcons_at:{m['gate']}", m["config"], "", "", m["selfcons_point"]["n"],
+                         *(m["selfcons_point"][k] for k in RC_COLS)))
+    return rows
+
+
 def write_csv(path, header, rows):
     path.write_text(",".join(header) + "\n" + "".join(",".join("" if x is None else str(x) for x in row) + "\n" for row in rows))
 
@@ -676,6 +843,8 @@ def write_outputs(summary, out):
              "all_configs": all_configs_tex(summary), "contrasts_full": contrasts_full_tex(summary), "verifier": verifier_tex(summary)}
     if "counterfactual" in summary:
         texts["counterfactual"] = counterfactual_tex(summary)
+    if "selfcons" in summary:
+        texts["selfcons"] = selfcons_tex(summary)
     for name, text in texts.items():
         (out / f"{name}.tex").write_text(text)
     (out / "appendix.tex").write_text("\n".join(texts[k] for k in ("all_configs", "contrasts_full", "verifier", "wrong_split") if k in texts))
@@ -696,6 +865,11 @@ def write_outputs(summary, out):
               [(c["hypothesis"], c["test"], c["view"], short(c["model"]), c["base"], c["treatment"], c["metric"], c["n"], c["roots"], c["fixed"],
                 c["broke"], c["base_rate"], c["treatment_rate"], c["delta"], *(c["delta_ci"] or ("", "")), c["p_perm"], c["p_holm"], c["p_mcnemar"],
                 c["p_mcnemar_holm"], *((c["tost"]["p"], c["tost"]["equivalent"]) if "tost" in c else ("", ""))) for c in summary["contrasts"]])
+    write_csv(out / "risk_coverage.csv", ("model", "source", "config", "threshold", "confidence", "n", *RC_COLS), risk_coverage_rows(summary))
+    if summary.get("views"):
+        write_csv(out / "views.csv", ("retrieval", "role", "records", "per_episode", "episodes", "records_per_episode", "decisive_shown"),
+                  [(v["retrieval"], role, c["records"], c["per_episode"], v["episodes"], v["records_per_episode"], v["decisive_shown"])
+                   for v in summary["views"] for role, c in v["by_role"].items()])
     if "counterfactual" in summary:
         write_csv(out / "counterfactual.csv", ("model", "view", "config", "variant", "pairs", "informative", "changed_gold", "unchanged", "changed_other",
                                                "sensitivity", "ci_lo", "ci_hi", "sensitivity_given_original_correct", "cite_follows", "accuracy_original", "accuracy_variant"),
@@ -752,6 +926,8 @@ def main(argv=None):
         print("warning: baselines skipped (no cases with --gold-file)", file=sys.stderr)
     vs = load_rows(a.runs_dir / a.vs) if a.vs else None
     summary = analyze(rows, gold, a.resamples, a.seed, a.perms, base, vs)
+    if pairs is not None:  # what full / filtered / resolved show, per record role
+        summary["views"] = view_composition([(c, g) for c, g in pairs if c["episode"] in episodes])
     summary["run"] = {"name": a.run_name, "split": split, "rows": len(rows), "spent_usd": actual_spend(run_dir),
                       "missing_cells": len(missing), "vs": a.vs, "condition": meta.get("condition"), "opts": meta.get("opts")}
     write_outputs(summary, a.out_dir / a.run_name)

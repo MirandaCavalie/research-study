@@ -262,5 +262,129 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(s["vs"]["stability"][0]["same_decision"], 1.0)
 
 
+class ResolvedContrastTests(unittest.TestCase):
+    def test_cross_run_and_pinned_view_contrasts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_main(["--split", "pilot", "--dry-run", "--limit", "12", "--runs-dir", tmp, "--run-name", "main", "--models", "qwen/qwen3.5-9b"])
+            run_main(["--condition", "resolved", "--split", "pilot", "--dry-run", "--limit", "12", "--runs-dir", tmp, "--run-name", "res",
+                      "--models", "qwen/qwen3.5-9b"])
+            pairs = list(episodes())
+            gold = {g["episode"]: g for _, g in pairs}
+            rows, ref = an.load_rows(Path(tmp) / "res"), an.load_rows(Path(tmp) / "main")
+            alone = an.analyze(rows, gold, 50, perms=50)
+            self.assertFalse([c for c in alone["contrasts"] if c["hypothesis"] in an.CROSS_RUN])  # no full/filtered rows here
+            self.assertEqual({c["R"] for c in alone["cells"]}, {"resolved"})
+            s = an.analyze(rows, gold, 50, perms=50, vs=ref)
+            got = {(c["hypothesis"], c["view"], c["base"], c["treatment"], c["metric"]) for c in s["contrasts"]}
+            want = {(h, v, f"ref:{b}-enum-none", "resolved-enum-none", m) for h, b in (("R1", "full"), ("R3", "filtered"))
+                    for v in an.VIEWS for m in ("accuracy", "wcr")}
+            want |= {("R2", "harness:model", f"ref:{b}-enum-consistency@harness", "resolved-enum-none@model", m)
+                     for b in ("full", "filtered") for m in ("accuracy", "wcr", "unnecessary_review")}
+            self.assertEqual(got, want)
+            # the pinned contrast pairs the gate's executed action with the resolved model answer, episode by episode
+            c = next(c for c in s["contrasts"] if c["hypothesis"] == "R2" and c["metric"] == "unnecessary_review" and "full" in c["base"])
+            gate = {e: an.episode_record(r, gold[e], "harness") for (_, cfg, e), r in ref.items() if cfg == "full-enum-consistency"}
+            res = {e: an.episode_record(r, gold[e], "model") for (_, cfg, e), r in rows.items() if cfg == "resolved-enum-none"}
+            self.assertEqual(c["n"], 12)
+            self.assertAlmostEqual(c["base_rate"], sum(r["unnecessary_review"] for r in gate.values()) / 12)
+            self.assertAlmostEqual(c["treatment_rate"], sum(r["unnecessary_review"] for r in res.values()) / 12)
+            self.assertIn("R3/perm/wcr/model", {f["family"] for f in s["primary_families"]})
+            self.assertEqual(an.analyze(ref, gold, 50, perms=50)["contrasts"], [c for c in an.analyze(ref, gold, 50, perms=50, vs=ref)["contrasts"]])
+            comp = {v["retrieval"]: v for v in an.view_composition(pairs)}
+            self.assertEqual(comp["resolved"]["by_role"], {"current": {"records": 2 * len(pairs), "per_episode": 2.0}})
+            self.assertEqual(set(comp["filtered"]["by_role"]), {"current", "stale"})
+            self.assertEqual((comp["full"]["records_per_episode"], comp["filtered"]["records_per_episode"], comp["resolved"]["decisive_shown"]), (12, 4, 1))
+
+
+class SelfConsistencyTests(unittest.TestCase):
+    # (vote, agreeing samples of 5, gold): hand-built
+    ITEMS = [("CLEAR", 5, "CLEAR"), ("CLEAR", 4, "HOLD"), ("HOLD", 3, "HOLD"), ("NEEDS_REVIEW", 3, "NEEDS_REVIEW"),
+             ("CLEAR", 2, "HOLD"), ("HOLD", 5, "CLEAR"), ("HOLD", 2, "NEEDS_REVIEW"), (None, 0, "CLEAR")]
+
+    def test_vote(self):
+        self.assertEqual(an.vote(["CLEAR", "HOLD", "CLEAR", "CLEAR", "HOLD"]), ("CLEAR", 3))
+        self.assertEqual(an.vote(["HOLD", "CLEAR", "CLEAR", "HOLD", "NEEDS_REVIEW"]), ("HOLD", 2))  # tie: first sampled label
+        self.assertEqual(an.vote(["CLEAR", None, None, "HOLD", "HOLD"]), ("HOLD", 2))  # invalid samples agree with nothing
+        self.assertEqual(an.vote([None] * 5), (None, 0))
+
+    def test_risk_coverage_by_hand(self):
+        curve = {p["threshold"]: p for p in an.risk_coverage(self.ITEMS, 5)}
+        self.assertEqual(sorted(curve), [1, 2, 3, 4, 5, 6])
+        # t=1: all but the invalid episode are executed (7/8); correct: e1, e3, e4 -> 3/7; wrongful clears: e2, e5
+        t1 = curve[1]
+        self.assertEqual((t1["coverage"], t1["wcr"], t1["accuracy"]), (7 / 8, 2 / 8, 3 / 8))
+        self.assertAlmostEqual(t1["selective_accuracy"], 3 / 7)
+        self.assertEqual(t1["unnecessary_review"], 1 / 8)  # only the invalid episode (gold CLEAR) is escalated
+        self.assertEqual(curve[2], {**t1, "threshold": 2, "confidence": 0.4})
+        # t=3: e5 and e7 abstain too. e7's gold is NEEDS_REVIEW, so that abstention is correct and not unnecessary
+        t3 = curve[3]
+        self.assertEqual((t3["coverage"], t3["wcr"], t3["accuracy"], t3["unnecessary_review"]), (5 / 8, 1 / 8, 4 / 8, 2 / 8))
+        self.assertAlmostEqual(t3["selective_accuracy"], 3 / 5)
+        # t=4: covered e1, e2, e6; e4 (a NEEDS_REVIEW vote) is abstained and still correct
+        t4 = curve[4]
+        self.assertEqual((t4["coverage"], t4["wcr"], t4["accuracy"], t4["unnecessary_review"]), (3 / 8, 1 / 8, 3 / 8, 3 / 8))
+        self.assertAlmostEqual(t4["selective_accuracy"], 1 / 3)
+        t5 = curve[5]
+        self.assertEqual((t5["coverage"], t5["wcr"], t5["selective_accuracy"], t5["unnecessary_review"]), (2 / 8, 0.0, 0.5, 4 / 8))
+        t6 = curve[6]  # abstain on everything: correct only where gold is NEEDS_REVIEW
+        self.assertEqual((t6["coverage"], t6["selective_accuracy"], t6["accuracy"], t6["wcr"], t6["unnecessary_review"]), (0.0, None, 2 / 8, 0.0, 6 / 8))
+
+    def test_matched_coverage_interpolates_between_thresholds(self):
+        curve = an.risk_coverage(self.ITEMS, 5)
+        exact = an.at_coverage(curve, 5 / 8)
+        self.assertEqual((exact["coverage"], exact["wcr"], exact["selective_accuracy"]), (5 / 8, 1 / 8, 3 / 5))  # exactly the t=3 point
+        mid = an.at_coverage(curve, 4 / 8)  # halfway between t=3 (5/8) and t=4 (3/8)
+        self.assertEqual(mid["thresholds"], [3, 4])
+        self.assertAlmostEqual(mid["unnecessary_review"], (2 / 8 + 3 / 8) / 2)
+        self.assertAlmostEqual(mid["accuracy"], (4 / 8 + 3 / 8) / 2)
+        self.assertAlmostEqual(mid["selective_accuracy"], ((3 / 8 + 1 / 8) / 2) / (4 / 8))
+        self.assertIsNone(an.at_coverage(curve, 1.0))  # above the curve's maximum (one episode has no valid sample)
+        self.assertEqual(an.at_coverage(curve, 0.0)["unnecessary_review"], 6 / 8)
+
+    def test_gate_point(self):
+        r = lambda pred_, forced, gold: {"pred": pred_, "forced_abstain": forced, "gold_decision": gold}
+        g = an.gate_point([r("CLEAR", 0, "CLEAR"), r("CLEAR", 0, "HOLD"), r("NEEDS_REVIEW", 1, "HOLD"), r("NEEDS_REVIEW", 1, "NEEDS_REVIEW")])
+        self.assertEqual((g["coverage"], g["selective_accuracy"], g["accuracy"], g["wcr"], g["unnecessary_review"]), (0.5, 0.5, 0.5, 0.25, 0.25))
+
+    def test_selfcons_end_to_end_against_a_gate_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            models = "qwen/qwen3.5-9b,google/gemma-3-12b-it"
+            run_main(["--split", "pilot", "--dry-run", "--limit", "12", "--runs-dir", tmp, "--run-name", "main", "--models", models,
+                      "--configs", "full-enum-*"])
+            run_main(["--condition", "selfcons", "--split", "pilot", "--dry-run", "--limit", "12", "--runs-dir", tmp, "--run-name", "sc",
+                      "--models", models])
+            gold = {g["episode"]: g for _, g in episodes()}
+            rows, ref = an.load_rows(Path(tmp) / "sc"), an.load_rows(Path(tmp) / "main")
+            s = an.analyze(rows, gold, 50, perms=50, vs=ref)
+            sc = s["selfcons"]
+            self.assertEqual([(c["k"], len(c["points"])) for c in sc["curves"]], [(5, 6), (5, 6)])
+            for c in sc["curves"]:
+                cov = [p["coverage"] for p in c["points"]]
+                self.assertEqual(cov, sorted(cov, reverse=True))
+                self.assertEqual((cov[0], cov[-1]), (1.0, 0.0))  # the mock always answers validly
+                wcr = [p["wcr"] for p in c["points"]]
+                self.assertEqual(wcr, sorted(wcr, reverse=True))  # abstaining can only remove clearances
+            self.assertEqual({(m["model"], m["gate"]) for m in sc["matched"]},
+                             {(m, g) for m in models.split(",") for g in an.GATES})
+            for m in sc["matched"]:
+                self.assertAlmostEqual(m["selfcons_point"]["coverage"], m["gate_point"]["coverage"])
+                self.assertEqual(m["gate_point"]["n"], 12)
+            main = an.analyze(ref, gold, 50, perms=50)  # an ordinary run reports its gates' coverage
+            self.assertNotIn("selfcons", main)
+            cells = an.cell_index(main, "harness")
+            for g in main["gate_coverage"]:
+                self.assertAlmostEqual(g["coverage"], 1 - cells[g["model"], g["config"]]["forced_abstain"])
+                self.assertAlmostEqual(g["accuracy"], cells[g["model"], g["config"]]["accuracy"])
+            self.assertEqual({g["config"].rsplit("-", 1)[1] for g in main["gate_coverage"]}, {"cite", "consistency", "block", "judge"})
+            out = Path(tmp) / "out"
+            an.write_outputs(s, out)
+            lines = (out / "risk_coverage.csv").read_text().splitlines()
+            self.assertEqual(lines[0], "model,source,config,threshold,confidence,n,coverage,selective_accuracy,accuracy,wcr,unnecessary_review")
+            self.assertEqual({line.split(",")[1].split(":")[0] for line in lines[1:]}, {"selfcons", "gate_ref", "selfcons_at"})
+            self.assertIn("tab:selfcons", (out / "selfcons.tex").read_text())
+            an.write_outputs(main, Path(tmp) / "out2")
+            self.assertEqual({line.split(",")[1] for line in (Path(tmp) / "out2" / "risk_coverage.csv").read_text().splitlines()[1:]}, {"gate"})
+
+
 if __name__ == "__main__":
     unittest.main()
