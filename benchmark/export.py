@@ -109,7 +109,7 @@ automatically to real AP archives. Surface cues in the templating may be learnab
 
 ## License
 
-Data: CC BY 4.0. Code: MIT.
+Data: CC BY 4.0. Code: MIT. The `p2p` split (`benchmark/data/p2p_*.jsonl`, built by `benchmark/p2p.py`) is derived from the BPI Challenge 2019 event log by B.F. van Dongen (4TU.ResearchData, doi:10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1), licensed CC BY 4.0; identifiers, dates and event order are taken from it, record wording and gold are ours.
 """
     (HERE / "DATASHEET.md").write_text(sheet)
     build.build()
