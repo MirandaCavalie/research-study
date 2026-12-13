@@ -887,7 +887,7 @@ def main(argv=None):
     p.add_argument("run_name")
     p.add_argument("--runs-dir", type=Path, default=ROOT / "runs")
     p.add_argument("--out-dir", type=Path, default=ROOT / "analysis" / "out")
-    p.add_argument("--split", choices=("dev", "test", "pilot", "counterfactual"), help="default: the split recorded in the rows")
+    p.add_argument("--split", choices=("dev", "test", "pilot", "counterfactual", "p2p"), help="default: the split recorded in the rows")
     p.add_argument("--gold-file", type=Path, help="gold JSONL to use instead of the generated split (e.g. archived v1 gold)")
     p.add_argument("--resamples", type=int, default=10000)
     p.add_argument("--perms", type=int, default=10000)

@@ -2,7 +2,7 @@
 
   python3 -m harness.run --split pilot --dry-run --limit 5
   python3 -m harness.run --condition main --estimate           # main | counterfactual | order | think | judge | scale | repeat
-                                                               # | competent | resolved | selfcons
+                                                               # | competent | resolved | selfcons | p2p
   python3 -m harness.run --condition main                      # -> runs/main/
   python3 -m harness.run --condition think                     # -> runs/think/ (reasoning on, 16k-token budget)
   python3 -m harness.run --annotate --split test --episodes-file ids.txt
@@ -82,6 +82,9 @@ CONDITIONS = {
     # Let code pick the record: the model sees only the latest matching record per cross-reference entry.
     "resolved": dict(split="test", models=list(MODELS), configs=RESOLVED),
     # Self-consistency abstention baseline: k samples per episode at temperature > 0, one row (see run_samples).
+    # Real purchase-to-pay histories (BPI Challenge 2019). The cross-reference lists a stream only, so R=filtered
+    # (which matches site/date/units) does not apply; full vs resolved, with and without the consistency check.
+    "p2p": dict(split="p2p", models=list(MODELS), configs=[*EN, *RESOLVED]),
     "selfcons": dict(split="test", models=list(MODELS), configs=["full-enum-none"], opts={"samples": 5, "temperature": 0.7}),
 }
 
@@ -310,6 +313,8 @@ def write_meta(run_dir, **new):
 def load_split(split):
     if split == "pilot":
         from .pilot_adapter import episodes
+    elif split == "p2p":
+        from benchmark.p2p import episodes  # real-history split; reads the exported JSONL
     else:
         from benchmark.generate import episodes  # lazy: only dev/test need the benchmark
     return list(episodes(split))
@@ -361,7 +366,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--condition", choices=tuple(CONDITIONS), default="main",
                    help="preset of models, configs, harness options and run directory (default main)")
-    p.add_argument("--split", choices=("dev", "test", "pilot", "counterfactual"), help="default: the condition's split")
+    p.add_argument("--split", choices=("dev", "test", "pilot", "counterfactual", "p2p"), help="default: the condition's split")
     p.add_argument("--run-name", help="default: the condition name (+ -dryrun with --dry-run)")
     p.add_argument("--runs-dir", type=Path, default=ROOT / "runs")
     p.add_argument("--models", help="comma-separated model IDs (default: the condition's models)")
