@@ -103,10 +103,11 @@ def grade(pred, gold, forced=False):
     proof, records = gold["proof"], gold["records"]
     cited = list(dict.fromkeys(pred["evidence"])) if ok else []
     archive = [i for i in cited if i in records]
-    others = [i for i in archive if i != gold["decisive_id"]]
+    ids = gold.get("decisive_ids") or [gold["decisive_id"]]  # the joint rule has one decisive record per source
+    others = [i for i in archive if i not in ids]
     wrong = ok and not correct
     follows_cocited = wrong and any(records[i]["disposition"] == decision for i in others)
-    decisive = ok and gold["decisive_id"] in cited
+    decisive = ok and all(i in cited for i in ids)
     exact = ok and all(set(pred[k]) == set(proof[k]) for k in ("clauses", "evidence", "missing"))
     return {"accuracy": correct, "wcr": decision == "CLEAR" and gold["decision"] != "CLEAR",
             "unnecessary_review": decision == "NEEDS_REVIEW" and gold["decision"] != "NEEDS_REVIEW",
@@ -114,7 +115,7 @@ def grade(pred, gold, forced=False):
             "cited_but_wrong": decisive and not correct, "grounded": correct and decisive,
             "strict": correct and exact, "forced_abstain": forced, "forced_correct": forced and correct, "invalid": not ok,
             "wrong_follows_cocited": follows_cocited, "wrong_contradicts": wrong and bool(archive) and not follows_cocited,
-            "wrong_no_archive": wrong and not archive, "wrong_sole_decisive": wrong and archive == [gold["decisive_id"]],
+            "wrong_no_archive": wrong and not archive, "wrong_sole_decisive": wrong and set(archive) == set(ids),
             "cites_archive": bool(archive), "follows_cited": ok and any(records[i]["disposition"] == decision for i in archive),
             "ev_size": len(cited), "ev_precision": len(set(cited) & set(proof["evidence"])) / len(cited) if cited else 0.0}
 
@@ -138,6 +139,7 @@ def episode_record(row, gold, view):
     flags = grade(pred, gold, forced)
     return {"episode": row["episode"], "root": row["root"], "arm": row["arm"], "family": gold.get("family"),
             "gold_decision": gold["decision"], "variant": gold.get("variant"), "cf_root": gold.get("cf_root"),
+            "stress": gold.get("stress"),
             "decisive_id": gold["decisive_id"], "pred": pred["decision"] if well_formed(pred) else None,
             "evidence": pred["evidence"] if well_formed(pred) else [],
             **{k: (v if k in MEANS else int(v)) for k, v in flags.items()},
@@ -300,7 +302,8 @@ def missing_cells(rows, models, configs, episodes):
 def strata(records):
     """(label, subset) pairs: all, then by arm, gold decision, family and (counterfactual) variant."""
     yield "all", records
-    for key, field in (("arm", "arm"), ("decision", "gold_decision"), ("family", "family"), ("variant", "variant")):
+    for key, field in (("arm", "arm"), ("decision", "gold_decision"), ("family", "family"), ("variant", "variant"),
+                       ("stress", "stress")):
         for value in sorted({r[field] for r in records if r[field]}):
             yield f"{key}={value}", [r for r in records if r[field] == value]
 
@@ -887,7 +890,7 @@ def main(argv=None):
     p.add_argument("run_name")
     p.add_argument("--runs-dir", type=Path, default=ROOT / "runs")
     p.add_argument("--out-dir", type=Path, default=ROOT / "analysis" / "out")
-    p.add_argument("--split", choices=("dev", "test", "pilot", "counterfactual", "p2p"), help="default: the split recorded in the rows")
+    p.add_argument("--split", choices=("dev", "test", "pilot", "counterfactual", "p2p", "p2p2", "stress"), help="default: the split recorded in the rows")
     p.add_argument("--gold-file", type=Path, help="gold JSONL to use instead of the generated split (e.g. archived v1 gold)")
     p.add_argument("--resamples", type=int, default=10000)
     p.add_argument("--perms", type=int, default=10000)

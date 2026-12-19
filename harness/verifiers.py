@@ -12,6 +12,7 @@ CITE_FAIL = "The evidence you cited does not include a valid, current archive re
 DECISION_FAIL = "The decision does not match the disposition of the record you cited."
 MISSING_FAIL = "The missing field does not match the record you cited."
 INVALID_FAIL = "Your answer was not valid JSON in the required format, with a decision, clauses, evidence and missing."
+JOINT_FAIL = "The evidence you cited does not include a valid, current archive record for every source the policy requires."
 JUDGE_FAIL = "A reviewer found that the cited evidence does not support this decision."
 
 
@@ -56,12 +57,25 @@ def expected_missing(disposition):
     return {"final_source_record"} if disposition == "NEEDS_REVIEW" else set()
 
 
-def consistency(view, records, review_date, prediction):
+def combine(dispositions):
+    """Joint rule: release only if every controlling entry clears; hold if any one blocks."""
+    found = set(dispositions)
+    return "HOLD" if "HOLD" in found else "CLEAR" if found == {"CLEAR"} else "NEEDS_REVIEW"
+
+
+def consistency(view, records, review_date, prediction, rule=None):
     if not well_formed(prediction):
         return False, INVALID_FAIL
     ids = valid_citations(view, records, review_date, prediction)
     if not ids:
         return False, CITE_FAIL
+    if rule == "joint":  # one valid cited record per cross-reference entry; the decision must combine them
+        per_entry = [[i for i in ids if records[i]["stream"] == s or (a is not None and a == attrs_of(records[i]))]
+                     for s, a in index_entries(view["documents"][1]["text"])]
+        if not all(per_entry):
+            return False, JOINT_FAIL
+        ok = combine(records[m[0]]["disposition"] for m in per_entry) == prediction.get("decision")
+        return ok, "" if ok else DECISION_FAIL  # shortcut: the missing field is not checked under the joint rule
     matching = [i for i in ids if records[i]["disposition"] == prediction.get("decision")]
     if not matching:
         return False, DECISION_FAIL

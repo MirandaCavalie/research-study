@@ -71,6 +71,16 @@ def formatted_prompt(case, bundle, order=False):
     """Same text for C=free and C=enum (only the schema differs). order=True lists evidence first."""
     archive = "\n\n".join(f"[{doc['id']}] {doc['text']}" for doc in bundle["documents"])
     example = {k: EXAMPLE[k] for k in ORDERED} if order else EXAMPLE
+    text = _prompt(case, archive, example, order)
+    if case.get("rule") == "joint":  # two controlling entries, one per source
+        text = text.replace("exactly three records: the policy, the archive cross-reference and the controlling entry",
+                            "exactly four records: the policy, the archive cross-reference and the two controlling entries")
+        text = text.replace('"<record id>"]', '"<record id>", "<record id>"]')
+        assert "exactly four" in text and text.count("<record id>") == 2
+    return text
+
+
+def _prompt(case, archive, example, order):
     return (
         "Resolve the invoice exception from the records below. Return JSON with decision, clauses, evidence and missing. "
         "Decisions are CLEAR, HOLD or NEEDS_REVIEW. Cite the active clause and exactly three records: the policy, the archive cross-reference and the controlling entry. "

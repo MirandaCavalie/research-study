@@ -8,7 +8,9 @@ events of that line's receiving status log (current, stale, future) and of sibli
 Only identifiers, dates, users, spend areas and the order of events come from the log; record wording is
 templated and gold is rule-derived. Prerequisite: external/bpic2019/traces.jsonl (scratch parse of the XES).
 
-Build: python3 -m benchmark.p2p   (writes benchmark/data/p2p_{cases,gold}.jsonl and prints summary numbers)
+p2p2 adds a second real source to the same roots: the line's invoice verification log (see INVOICE).
+
+Build: python3 -m benchmark.p2p   (writes benchmark/data/p2p{,2}_{cases,gold}.jsonl and prints summary numbers)
 """
 
 import json
@@ -48,6 +50,31 @@ TAIL = ("Use the exact stream listed. Use the latest entry filed by the review d
         "A record without a final receipt does not justify release or denial. Other invoice checks are out of scope.")
 
 
+# p2p2: a second real source, the invoice verification log of the same PO line. It decides two-way-match lines;
+# the blocked lines here are three-way match (53,569 + 2,230 of 55,800), so it is valid but does not control.
+INVOICE = {
+    "Vendor creates invoice": ("NEEDS_REVIEW", "Vendor invoice announced; not yet posted in invoice verification."),
+    "Record Invoice Receipt": ("CLEAR", "Invoice receipt posted; invoice matched to the PO line."),
+    "Cancel Invoice Receipt": ("HOLD", "Invoice receipt cancelled; the posted invoice was reversed."),
+    "Vendor creates debit memo": ("HOLD", "Debit memo raised against the vendor for this line."),
+}
+RULE2 = ("This PO line is under three-way match, so the invoice stays on payment block until the goods are received. "
+         "The receiving status log controls: a posted goods receipt releases the block, a reversed goods receipt keeps "
+         "the invoice on hold, and an open PO line or a vendor confirmation without a posted receipt leaves it "
+         "unresolved. The invoice verification log controls only two-way-match lines and does not release this one.")
+PARAPHRASES2 = (
+    "3-way match line, blocked for payment pending GR. The receiving log decides: GR posted means release the block, "
+    "GR reversed means keep it blocked, and an open line or only the vendor's confirmation means route it for review. "
+    "A posted invoice alone is not enough here; the invoice log only decides 2-way lines.",
+    "Hold reason: missing receipt (three-way match). Pay once goods are received against the line. If the receipt was "
+    "cancelled, the block stays. If nothing has been received yet, a person has to look at it. The invoice being "
+    "booked in invoice verification does not count for this line.",
+)
+TAIL2 = ("Use the exact stream listed for the controlling log. Use the latest entry filed by the review date. Ignore "
+         "later entries. A record without a final receipt does not justify release or denial. Other invoice checks are "
+         "out of scope.")
+
+
 def h(*parts):
     return sha256(":".join((SALT, *map(str, parts))).encode()).hexdigest()
 
@@ -60,12 +87,12 @@ def stream_of(attrs):
     return f"GR-{attrs['Purchasing Document']}-{attrs['Item']}"
 
 
-def status_log(trace):
-    """Receiving-status events of one PO line as [(date, event, user)], one per day (the day's last event, since
-    the archive files by date), dates in 2017-2019 only (the log has a few corrupt timestamps)."""
+def status_log(trace, table=STATUS):
+    """Events of one PO line in one log (default: receiving status) as [(date, event, user)], one per day (the
+    day's last event, since the archive files by date), dates in 2017-2019 only (the log has a few corrupt timestamps)."""
     by_day = {}
     for name, ts, user, _ in sorted(trace["events"], key=lambda e: e[1]):
-        if name in STATUS and "2017" <= ts[:4] <= "2019":
+        if name in table and "2017" <= ts[:4] <= "2019":
             by_day[day(ts)] = (day(ts), name, user)
     return sorted(by_day.values())
 
@@ -158,7 +185,39 @@ def build_root(trace, siblings, j, review):
                 "company_released_after_receipt": released_after_receipt(trace)})
 
 
-def build(traces_path=TRACES):
+def with_invoice_log(root_pairs, trace, siblings, review):
+    """p2p2 episodes: the p2p episodes of one root plus real invoice-verification records (source 1) of the same
+    line (current, up to 2 stale, up to 2 future) and up to 2 from sibling lines. Gold is unchanged."""
+    attrs = trace["attrs"]
+    root, target = root_pairs[0][1]["root"], "IV-" + stream_of(attrs)[3:]
+    log = status_log(trace, INVOICE)
+    j = max(i for i, e in enumerate(log) if e[0] <= review)  # an invoice receipt is always on file by the review date
+    picked = [(target, "current", log[j], attrs)]
+    picked += [(target, "stale", e, attrs) for e in log[max(0, j - 2):j]]
+    picked += [(target, "future", e, attrs) for e in log[j + 1:j + 3]]
+    near = sorted((abs((date.fromisoformat(e[0]) - date.fromisoformat(review)).days), h(root, "iv", stream_of(s["attrs"]), e[0]),
+                   "IV-" + stream_of(s["attrs"])[3:], e, s["attrs"]) for s in siblings for e in status_log(s, INVOICE))
+    picked += [(stream, "sibling", e, a) for _, _, stream, e, a in near[:2]]
+    docs, extra = [], {}
+    for stream, role, (filed, event, user), a in picked:
+        rec_id = h(root, stream, filed)[:10]
+        disposition, wording = INVOICE[event]
+        docs.append({"id": rec_id, "text": record_text(rec_id, stream, a, filed, wording, user)})
+        extra[rec_id] = {"source": 1, "role": role, "stream": stream, "site": a["Company"], "date": filed,
+                         "units": int(a["Item"]), "filed": filed, "disposition": disposition, "event": event}
+    for case, gold in root_pairs:
+        arm, episode = gold["arm"], h(root, "v2", gold["arm"])[:10]
+        wording = RULE2 if arm == "reference" else PARAPHRASES2[int(h(root, "para"), 16) % len(PARAPHRASES2)]
+        gr = stream_of(attrs)
+        index = {"id": gold["index_id"], "text": "Archive cross-reference.\n"
+                 f"receiving status log: stream {gr}.\ninvoice verification log: stream {target}."}
+        policy = {"id": gold["policy_id"], "text": f"Current policy, clause SOURCE. {wording} {TAIL2}"}
+        yield ({**case, "episode": episode, "start": [policy, index],
+                "archive": sorted([*case["archive"], *docs], key=lambda d: d["id"])},
+               {**gold, "episode": episode, "split": "p2p2", "records": {**gold["records"], **extra}})
+
+
+def build(traces_path=TRACES, invoice=False):
     traces = [json.loads(line) for line in open(traces_path)]
     by_po = defaultdict(list)
     for t in traces:
@@ -180,7 +239,9 @@ def build(traces_path=TRACES):
             sibs = [s for s in by_po[po] if s is not t and status_log(s)]
             if po in used or sum(len(status_log(s)) for s in sibs) < MIN_SIBLING_RECORDS or taken == PER_DECISION:
                 continue
-            pairs += build_root(t, sorted(sibs, key=lambda s: h(stream_of(s["attrs"])))[:3], j, review)
+            near = sorted(sibs, key=lambda s: h(stream_of(s["attrs"])))[:3]
+            root_pairs = list(build_root(t, near, j, review))
+            pairs += with_invoice_log(root_pairs, t, near, review) if invoice else root_pairs
             used.add(po)
             taken += 1
     eligible = [t for t in traces if first(t, "Remove Payment Block")]
@@ -192,19 +253,20 @@ def build(traces_path=TRACES):
 
 def episodes(split="p2p"):
     """The exported split (benchmark/data/p2p_*.jsonl), so runs never need the 728 MB log."""
-    cases = [json.loads(line) for line in open(DATA / "p2p_cases.jsonl")]
-    golds = {g["episode"]: g for g in map(json.loads, open(DATA / "p2p_gold.jsonl"))}
+    cases = [json.loads(line) for line in open(DATA / f"{split}_cases.jsonl")]
+    golds = {g["episode"]: g for g in map(json.loads, open(DATA / f"{split}_gold.jsonl"))}
     return [(c, golds[c["episode"]]) for c in cases]
 
 
 if __name__ == "__main__":
-    pairs, stats = build()
     DATA.mkdir(exist_ok=True)
-    (DATA / "p2p_cases.jsonl").write_text("".join(json.dumps(c) + "\n" for c, _ in pairs))
-    (DATA / "p2p_gold.jsonl").write_text("".join(json.dumps(g) + "\n" for _, g in pairs))
-    golds = [g for _, g in pairs if g["arm"] == "reference"]
-    stats.update(roots=len(golds), episodes=len(pairs),
-                 decisions={d: sum(g["decision"] == d for g in golds) for d in ACTIONS},
-                 agree_selected=sum(g["company_released_after_receipt"] for g in golds) / len(golds),
-                 archive_sizes=sorted({len(c["archive"]) for c, _ in pairs}))
-    print(json.dumps(stats, indent=1))
+    for name, invoice in (("p2p", False), ("p2p2", True)):
+        pairs, stats = build(invoice=invoice)
+        (DATA / f"{name}_cases.jsonl").write_text("".join(json.dumps(c) + "\n" for c, _ in pairs))
+        (DATA / f"{name}_gold.jsonl").write_text("".join(json.dumps(g) + "\n" for _, g in pairs))
+        golds = [g for _, g in pairs if g["arm"] == "reference"]
+        stats.update(split=name, roots=len(golds), episodes=len(pairs),
+                     decisions={d: sum(g["decision"] == d for g in golds) for d in ACTIONS},
+                     agree_selected=sum(g["company_released_after_receipt"] for g in golds) / len(golds),
+                     archive_sizes=sorted({len(c["archive"]) for c, _ in pairs}))
+        print(json.dumps(stats, indent=1))
