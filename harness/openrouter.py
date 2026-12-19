@@ -77,6 +77,8 @@ def _once(payload, key, row, route, model, timeout, post, fields=FIELDS):
         return {**row, "status": "ValueError"}
     row["finish_reason"] = choice.get("finish_reason")
     row["raw"] = (choice.get("message") or {}).get("content")
+    if (choice.get("message") or {}).get("reasoning"):
+        row["reasoning"] = choice["message"]["reasoning"]  # kept so reasoning traces can be read (think runs)
     try:
         prediction = json.loads(row["raw"])
     except (TypeError, ValueError):

@@ -1,7 +1,7 @@
 """Factorial experiment runner: model x (R, C, V) x episode, resumable, rate-limited, spend-capped.
 
   python3 -m harness.run --split pilot --dry-run --limit 5
-  python3 -m harness.run --condition main --estimate           # main | counterfactual | order | think | judge | scale | repeat
+  python3 -m harness.run --condition main --estimate           # main | counterfactual | order | think | judge | scale | repeat | stress | p2p2 | ceiling-*
                                                                # | competent | resolved | selfcons | p2p
   python3 -m harness.run --condition main                      # -> runs/main/
   python3 -m harness.run --condition think                     # -> runs/think/ (reasoning on, 16k-token budget)
@@ -62,7 +62,12 @@ ANNOTATORS = {
 STRONG = {
     "qwen/qwen3.5-397b-a17b": dict(route=("parasail/fp8", "Parasail"), reasoning_off=False, max_tokens=768, price=(5e-7, 3.6e-6)),  # DeepInfra returned 429 in smoke
 }
-SPECS = {**MODELS, **EXTRA, **ANNOTATORS, **STRONG}
+# Ceiling models (2026-12-19): the newest open-weight releases, reasoning off like the six main models.
+CEILING = {
+    "deepseek/deepseek-v4.1-flash-1214": dict(route=("siliconflow/fp8", "SiliconFlow"), reasoning_off=True, max_tokens=768, price=(7e-8, 3e-7)),
+    "qwen/qwen4-35b-a3b": dict(route=("coreweave/bf16", "CoreWeave"), reasoning_off=True, max_tokens=768, price=(6e-8, 3.6e-7)),
+}
+SPECS = {**MODELS, **EXTRA, **ANNOTATORS, **STRONG, **CEILING}
 SMALL = [m for m in MODELS if m != "deepseek/deepseek-v3.2"]
 EN = ["full-enum-none", "full-enum-consistency"]
 # condition -> default split, models, configs, harness options, episode subset. Each writes its own runs/<condition>/.
@@ -85,6 +90,13 @@ CONDITIONS = {
     # Real purchase-to-pay histories (BPI Challenge 2019). The cross-reference lists a stream only, so R=filtered
     # (which matches site/date/units) does not apply; full vs resolved, with and without the consistency check.
     "p2p": dict(split="p2p", models=list(MODELS), configs=[*EN, *RESOLVED]),
+    # Dataset revisions after mentor feedback (2026-12-19). stress: archive size 4/8/12/24 and the two-record
+    # (joint) rule on the test roots. p2p2: the p2p roots with a second real source (invoice verification log).
+    "stress": dict(split="stress", models=list(MODELS), configs=[*EN, "resolved-enum-none"]),
+    "p2p2": dict(split="p2p2", models=list(MODELS), configs=[*EN, *RESOLVED]),
+    "ceiling-stress": dict(split="stress", models=[*CEILING, "openai/gpt-oss-120b"], configs=[*EN, "resolved-enum-none"]),
+    "ceiling-test": dict(split="test", models=[*CEILING, "openai/gpt-oss-120b"], configs=[*EN, "resolved-enum-none"]),
+    "ceiling-p2p2": dict(split="p2p2", models=[*CEILING, "openai/gpt-oss-120b"], configs=[*EN, *RESOLVED]),
     "selfcons": dict(split="test", models=list(MODELS), configs=["full-enum-none"], opts={"samples": 5, "temperature": 0.7}),
 }
 
@@ -186,7 +198,8 @@ def run_check(v, bundle, gold, prediction, chat_fn):
             return {"status": call["status"], "judge": call}
         ok = (call.get("prediction") or {}).get("verdict") == "SUPPORTED"  # an unparseable verdict fails closed
         return {"passed": ok, "feedback": "" if ok else JUDGE_FAIL, "judge": call}
-    ok, feedback = VERIFIERS[v](bundle, gold["records"], gold["review_date"], prediction)
+    extra = {"rule": gold["rule"]} if v == "consistency" and gold.get("rule") else {}
+    ok, feedback = VERIFIERS[v](bundle, gold["records"], gold["review_date"], prediction, **extra)
     return {"passed": ok, "feedback": feedback}
 
 
@@ -313,8 +326,10 @@ def write_meta(run_dir, **new):
 def load_split(split):
     if split == "pilot":
         from .pilot_adapter import episodes
-    elif split == "p2p":
-        from benchmark.p2p import episodes  # real-history split; reads the exported JSONL
+    elif split in ("p2p", "p2p2"):
+        from benchmark.p2p import episodes  # real-history splits; read the exported JSONL
+    elif split == "stress":
+        from benchmark.stress import episodes
     else:
         from benchmark.generate import episodes  # lazy: only dev/test need the benchmark
     return list(episodes(split))
@@ -366,7 +381,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--condition", choices=tuple(CONDITIONS), default="main",
                    help="preset of models, configs, harness options and run directory (default main)")
-    p.add_argument("--split", choices=("dev", "test", "pilot", "counterfactual", "p2p"), help="default: the condition's split")
+    p.add_argument("--split", choices=("dev", "test", "pilot", "counterfactual", "p2p", "p2p2", "stress"), help="default: the condition's split")
     p.add_argument("--run-name", help="default: the condition name (+ -dryrun with --dry-run)")
     p.add_argument("--runs-dir", type=Path, default=ROOT / "runs")
     p.add_argument("--models", help="comma-separated model IDs (default: the condition's models)")
