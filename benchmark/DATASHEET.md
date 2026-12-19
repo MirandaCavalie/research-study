@@ -63,6 +63,18 @@ The dev split covers only the first four families; `bankchange` and `taxcert` ap
   edit changes the gold decision and the structured oracle is 100% on all variants.
 - Baselines: `python3 -m benchmark.baselines --split test|counterfactual`.
 
+## Added splits (2026-12-19)
+
+- `stress` (`benchmark/stress.py`, 864 episodes): every episode edits a test episode, so levels are
+  paired by root. Archive size `n4`, `n8`, `n12`, `n24` (192 each; arms `reference` and
+  `missing_id`; gold unchanged; exactly two records pass the check at every size). Two-record rule
+  `joint` (96 episodes, `reference` arm; both sources control; 32 per decision). The `joint`
+  policy names the three decisions explicitly, unlike the single-record policies.
+- `p2p2` (`benchmark/p2p.py`, 270 episodes): the 135 `p2p` roots and gold, plus the line's real
+  invoice verification log as a second source. Two records pass the check in every episode, so
+  the check is no longer an oracle as it was in `p2p`. Shortcuts: newest record of any source
+  40%, follow the invoice log 37%.
+
 ## Generation process
 
 `benchmark/generate.py`. Every (family, active source, decision) combination gets 3 surface seeds that

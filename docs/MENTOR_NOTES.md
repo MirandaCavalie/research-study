@@ -2,6 +2,27 @@
 
 From Miranda. Rough notes, not a paper. Repo: https://github.com/MirandaCavalie/research-study
 
+## Update after the Dec feedback (Dec 19)
+
+What I changed for each point from the call. Draft: `paper/main.tex` (4 pages + appendix).
+
+| Feedback | What I did |
+|---|---|
+| Separate retrieval failures from model failures | Every wrong answer is split by the record it follows. With the full archive, 88% of small-model errors (77% on real data) follow the wrong record. A pipeline where code selects the records isolates the model's own step. |
+| Dataset too simple: one decisive record, fixed distractors | `stress` split: archives of 4, 8, 12 and 24 records, and cases where two records decide together. |
+| Prefer real data; avoid circular validation | `p2p2`: real purchase-to-pay histories with two real logs. No model writes or labels data; gold is computed by code. Human labels on 50 cases are still pending. |
+| Measure achievable accuracy with newer models | Qwen4-35B-A3B, DeepSeek-V4.1-Flash and gpt-oss-120b on every split. |
+| Verifier's own contribution unclear | The check is compared with random escalation at the same share, with the model's own second answer, with a placebo, an LLM judge and self-consistency. |
+| Wrongful approvals first, escalation as the constraint | Main table reports accuracy, wrongful approvals and unnecessary escalations per pipeline. |
+| Per-label precision / recall, confusion matrices | Appendix table; matrices in `paper/tables/numbers.json`. |
+| Inspect reasoning traces | 30 traces read by hand; categories in the appendix. |
+| Document the data generation | Appendix A and `benchmark/DATASHEET.md`. |
+| 4 pages, applied evaluation | Done; page count still to confirm by compiling. |
+
+Main result (5 small models, synthetic / real): full archive 34% / 50% accuracy with 19% / 28% wrongful approvals; code-selected records + decision definitions + check 79% / 86% with 1% / 5%.
+
+Questions for the review: (1) the decision definitions were written after seeing the errors; is a held-out replication needed for SRW? (2) is the real split convincing with templated text and rule-based gold?
+
 ## Status
 
 - Pilots are done. The scorer is audited (`pilots/scorer_audit.py` reproduces the numbers below). The strict "complete justification" metric is demoted (Q2).
