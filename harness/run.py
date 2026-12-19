@@ -95,7 +95,10 @@ CONDITIONS = {
     "stress": dict(split="stress", models=list(MODELS), configs=[*EN, "resolved-enum-none"]),
     "p2p2": dict(split="p2p2", models=list(MODELS), configs=[*EN, *RESOLVED]),
     "ceiling-stress": dict(split="stress", models=[*CEILING, "openai/gpt-oss-120b"], configs=[*EN, "resolved-enum-none"]),
-    "ceiling-test": dict(split="test", models=[*CEILING, "openai/gpt-oss-120b"], configs=[*EN, "resolved-enum-none"]),
+    # Explicit label definitions in the prompt (2026-12-19): does spelling out NEEDS_REVIEW remove the hold-instead-of-escalate error?
+    "define": dict(split="test", models=[*MODELS, *CEILING, "openai/gpt-oss-120b"], configs=[*EN, *RESOLVED], opts={"define": True}),
+    "define-p2p2": dict(split="p2p2", models=[*MODELS, *CEILING, "openai/gpt-oss-120b"], configs=[*EN, *RESOLVED], opts={"define": True}),
+    "ceiling-test": dict(split="test", models=[*CEILING, "openai/gpt-oss-120b"], configs=[*EN, *RESOLVED]),
     "ceiling-p2p2": dict(split="p2p2", models=[*CEILING, "openai/gpt-oss-120b"], configs=[*EN, *RESOLVED]),
     "selfcons": dict(split="test", models=list(MODELS), configs=["full-enum-none"], opts={"samples": 5, "temperature": 0.7}),
 }
@@ -233,7 +236,7 @@ def run_unit(model, case, gold, retrieval, citations, checks, store, chat_fn, sp
     opts: harness options passed to chat_fn (order, think); recorded in the row."""
     dead, opts = set() if dead is None else dead, opts or {}
     bundle = view(case, gold, retrieval)
-    prompt = formatted_prompt(case, bundle, order=bool(opts.get("order")))
+    prompt = formatted_prompt(case, bundle, order=bool(opts.get("order")), define=bool(opts.get("define")))
     messages = [{"role": "user", "content": prompt}]
     enum = [doc["id"] for doc in bundle["documents"]] if citations == "enum" else None
     base = {"model": model, "split": split, "R": retrieval, "C": citations, "episode": case["episode"],

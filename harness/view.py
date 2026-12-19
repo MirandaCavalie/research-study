@@ -67,8 +67,15 @@ EXAMPLE = {"decision": "<CLEAR|HOLD|NEEDS_REVIEW>", "clauses": ["SOURCE"],
 ORDERED = ("evidence", "clauses", "missing", "decision")
 
 
-def formatted_prompt(case, bundle, order=False):
-    """Same text for C=free and C=enum (only the schema differs). order=True lists evidence first."""
+DEFINE = ("Decisions are CLEAR, HOLD or NEEDS_REVIEW. CLEAR releases the payment: the controlling entry approves it. "
+          "HOLD blocks the payment: the controlling entry rejects it. NEEDS_REVIEW sends the invoice to a human reviewer: "
+          "the controlling entry is provisional or leaves the exception unresolved. The controlling entry is the latest "
+          "matching entry filed by the review date even when it is provisional; never fall back to an older entry.")
+
+
+def formatted_prompt(case, bundle, order=False, define=False):
+    """Same text for C=free and C=enum (only the schema differs). order=True lists evidence first.
+    define=True spells out what each decision means and that a provisional latest entry still controls."""
     archive = "\n\n".join(f"[{doc['id']}] {doc['text']}" for doc in bundle["documents"])
     example = {k: EXAMPLE[k] for k in ORDERED} if order else EXAMPLE
     text = _prompt(case, archive, example, order)
@@ -77,6 +84,9 @@ def formatted_prompt(case, bundle, order=False):
                             "exactly four records: the policy, the archive cross-reference and the two controlling entries")
         text = text.replace('"<record id>"]', '"<record id>", "<record id>"]')
         assert "exactly four" in text and text.count("<record id>") == 2
+    if define:
+        assert "Decisions are CLEAR, HOLD or NEEDS_REVIEW." in text
+        text = text.replace("Decisions are CLEAR, HOLD or NEEDS_REVIEW.", DEFINE, 1)
     return text
 
 
