@@ -10,13 +10,11 @@
 \usepackage{booktabs}
 \usepackage{xcolor}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
-\newcommand{\WCR}{\textsc{wcr}}
 \newcommand{\clear}{\textsc{clear}}
 \newcommand{\hold}{\textsc{hold}}
 \newcommand{\review}{\textsc{needs\_review}}
 
-% Working title alternatives: "Cited but Not Grounded: ..." (crowded title family, see Kim et al. 2026).
-\title{Valid Citations, Wrong Actions: What Pre-Action Checks Actually Do\\for Small Open-Weight Invoice Agents}
+\title{Select in Code, Check Before Paying: An Applied Evaluation\\of Open-Weight Models on Invoice Exceptions}
 
 \author{Anonymous submission}
 
@@ -24,404 +22,379 @@
 \maketitle
 
 \begin{abstract}
-Agent harnesses often require a model to cite the record behind each action and treat a valid citation as evidence that the action is grounded. We test this on invoice-exception decisions, where paying an invoice that should have been blocked or escalated is the costly error. On a synthetic benchmark with structured ground truth, counterfactual edits and policy-blind baselines at chance, we ablate retrieval filtering, schema-constrained citations and pre-action checks across six open-weight models, and decompose each check into the information it returns and the abstention it forces. Without reasoning, every open model scores near chance (29--39\%; a frontier model solves 50/50), and when the decisive record is edited, decisions stay unchanged in 67--83\% of cases. Constraining citations to valid IDs changes neither accuracy nor wrongful clearances (equivalent within $\pm$5 points). A check that ties the decision to the cited record's system-of-record state cuts wrongful clearances from 19\% to 1\% for small models, but mostly by abstention: their accuracy rises only from 34\% to 46\% while half of all episodes are escalated, and one model ignores the feedback entirely. Only the strongest model turns the feedback into correct decisions (36\%$\rightarrow$59\%; 55\%$\rightarrow$85\% with reasoning). Asking for evidence before the decision doubles wrongful clearances, and an LLM-judge gate removes far fewer of them than the deterministic check.
+Accounts-payable teams want small open-weight models to resolve invoice exceptions, where the costly error is a wrongful approval: paying an invoice that should be blocked or escalated. We evaluate nine open-weight models on a synthetic benchmark with structured ground truth, a stress split that varies archive size and the number of decisive records, and a split built from real purchase-to-pay histories. Given the full archive, small models are near chance (34\% accuracy, 19\% wrongful approvals), and 88\% of their wrong answers follow a record other than the controlling one: they fail at selecting evidence, not at reading it. A deterministic pre-action check cuts wrongful approvals to 1\%, but by escalating 80\% of the cases. Letting code select the records raises accuracy to 60\% without a check. The error that remains is that models block cases they should escalate, which explicit decision definitions largely fix. Combined, the three steps reach 79\% accuracy on synthetic and 86\% on real data for small models, with 1\% and 5\% wrongful approvals, and 99--100\% on real data for two December 2026 models.
 \end{abstract}
 
 \section{Introduction}
 
-Accounts-payable teams increasingly route invoice exceptions to language-model agents: an invoice is flagged, the agent reads the policy and the archive, and decides whether to release payment. The costly error is a \emph{wrongful clearance}, paying an invoice that a rule should have blocked or a human should have reviewed. Harnesses guard against it by asking the model to cite its evidence and by gating the action with checks before execution \citep{reddy2026reasonless,srivastava2026cfagentbench}.
+Accounts-payable (AP) teams resolve invoice exceptions by hand. An invoice is flagged, a clerk reads the policy and the document history, and decides whether to pay, block or escalate. Small open-weight models are attractive for this work: they are cheap and can run inside the company. The error that matters most is a \emph{wrongful approval}, paying an invoice that a rule should have blocked or a person should have reviewed.
 
-A citation guards the action only if the action depends on it. Stated reasons can misrepresent what drives a model's output, whether chain-of-thought \citep{turpin2023language,li2026performative}, RAG citations \citep{wallat2025correctness,abbas2026citedunused}, or cited refusal reasons \citep{kim2026citednotcausal}. We ask the corresponding question for agent actions: \emph{which harness components change what small open-weight models decide, and which only change how their decisions look?}
+Agent harnesses guard against this error by asking the model to cite its evidence and by checking the action before it runs \citep{reddy2026reasonless,srivastava2026cfagentbench}. But a check can make a system look safe for two different reasons: the model's decisions improved, or the system sent most cases to a human. We separate the two and ask which part of the task the model fails.
 
-Answering it requires separating three things that a pre-action check usually bundles: the citation format it enforces, the information its feedback returns, and the abstention it forces when the model fails. Our contributions are:
-(1)~a synthetic invoice-exception benchmark with structured ground truth, balanced decoys on which policy-blind heuristics score at chance, held-out lexical paraphrases, a counterfactual split (flip, delete, or re-designate the decisive evidence), and a blind human-labeling kit;
-(2)~a factorial ablation of retrieval, citation constraints and pre-action checks, with a placebo re-check and block-only and feedback-only arms that isolate information from forced abstention, analyzed in both the model's own answers and the executed actions;
-(3)~findings that citation validity and decision correctness dissociate: decisions rarely track edits to the evidence the model cites, constrained citations change no decisions, and a decision--evidence gate prevents wrongful clearances in small models mostly by abstention, forced or self-chosen, rather than by correcting the decision.
-Code and data are released.\footnote{\todo{anonymized repository link}}
+The task has three steps: \emph{select} the controlling record among revisions, look-alikes and other sources; \emph{apply} the policy to it; and \emph{escalate} when the record does not settle the case. We test nine open-weight models on synthetic episodes with structured ground truth, on a stress split, and on real purchase-to-pay histories from a public event log. We find that:
+(1)~with the full archive, models are near chance and most wrong answers follow the wrong record, so the failure is selection;
+(2)~a deterministic check removes almost all wrongful approvals, mostly by escalating, and it escalates more as the archive grows;
+(3)~selecting the records in code is the largest single gain and adds no escalation;
+(4)~what remains is a missing escalation, which a prompt that defines the three decisions largely fixes.
+Combining the three steps takes small models from 34\% to 79\% accuracy on synthetic data and from 50\% to 86\% on real data, with wrongful approvals falling from 19\% to 1\% and from 28\% to 5\%.
 
-\section{Related Work}
+We contribute the benchmark with its stress and real-data splits, the error decomposition, and the resulting system recipe: select in code, define the decisions, check before paying. Code and data are released.\footnote{\todo{anonymized repository link}}
 
-\paragraph{Faithfulness of stated reasons.}
-Chain-of-thought explanations can diverge from the causes of an answer \citep{turpin2023language,lanham2023measuring,chen2025reasoning,li2026performative}. Citation benchmarks test whether a passage supports a statement \citep{gao2023alce,liu2023verifiability,rashkin2023ais}, yet correct citations are often post-rationalized or unused \citep{adlakha2024evaluating,wallat2025correctness,khan2026postrationalization,abbas2026citedunused}. Counterfactual audits show that cited reasons often fail a necessity or sufficiency test for refusals \citep{kim2026citednotcausal}, that swapping the cited authority rarely changes legal verdicts \citep{sadhu2026citednotconsulted}, and that fact-checkers lean on parametric knowledge over the evidence given \citep{deng2026real,pawar2026necessary}. We bring this logic to agent \emph{actions} with gold labels and asymmetric costs, and intervene on the harness rather than the model.
+\section{Task and Data}
+\label{sec:data}
 
-\paragraph{Pre-action verification and abstention.}
-Read-only deterministic gates recover policy violations in tool-using agents \citep{reddy2026reasonless}, a runtime probe before irreversible payment actions is a strong baseline when payment and ledger states conflict \citep{sharma2026finalitybench}, and separating evidence extraction from policy execution helps agents with versioned memory \citep{reddy2026assembly,malik2026policyguard}; provenance of agent trajectories is studied in \citet{du2026ledgermind,salas2026governed}. Superseded documents mislead models \citep{sobhani2026tide,ahmed2026stale}, which is the error our models make. Self-correction without external feedback rarely helps \citep{huang2024cannot,kamoi2024when,weatherhead2025illusions}; control conditions have been used to locate where gains come from \citep{tomar2026tools}, and deterministic verification can help or hurt depending on the dataset \citep{thokal2026deterministic}. Agents also struggle to abstain when they should \citep{liu2026agentabstain,luo2026agentic}, run-to-run agreement is a usable abstention signal \citep{mehta2026disagree,sethi2026consistency}, and staging payments for approval is a grading criterion in CFAgentBench \citep{srivastava2026cfagentbench}. To our knowledge, no prior work separates how much of a gate's apparent benefit is the abstention it forces.
+An episode gives the model a policy, an archive cross-reference and an archive of records. The policy names the evidence source that controls the exception (for example the carrier's delivery certificate, not the buyer's inspection). The \emph{controlling record} is the latest record of that source filed by the review date. The model returns a decision, \clear{} (pay), \hold{} (block) or \review{} (escalate: the controlling record is provisional), and the IDs of the records it relied on. Every record also has structured fields the model never sees (source, stream, filing date, status), which stand in for the AP system of record.
 
-\paragraph{Structured outputs and finance agents.}
-Format constraints can affect reasoning \citep{tam2024speak,schall2025hidden}, and schema-valid outputs can be wrong \citep{ray2026constrainttax,coumarane2026valid}. LLMs have been applied to audits, invoice review and categorisation \citep{wang2025audits,whitehouse2025billgpt,ceccherini2026invoice}. The closest finance agent benchmarks score contextual authorization \citep{zhao2026deputybench} and monetary loss under conflicting payment states \citep{sharma2026finalitybench}; we instead study exception decisions over versioned records and what a pre-action check's benefit consists of.
+\paragraph{Synthetic split.} A deterministic script generates six exception families (receiving, authorization, duplicate settlement, supplier credit, bank-detail change, tax certificate), each with two sources. The 288 test episodes are balanced over decisions and sources and come in three arms: stream IDs listed, match on site, date and units, and a paraphrased policy. Each archive holds 12 records: per source the controlling record, a stale revision, a revision filed after the review date, and three look-alikes with a wrong site, date or quantity. Every label appears four times per archive, so policy-blind rules score at chance (33--35\%), while a rule that reads the structured fields scores 100\%. No language model writes or labels any episode: the gold decision is computed from the structured fields. Appendix~\ref{app:data} gives details and examples.
 
-\section{Task and Benchmark}
-\label{sec:bench}
+\paragraph{Stress split.} To vary what the test split holds fixed, we edit each test episode. \emph{Archive size}: 4, 8, 12 or 24 records for the same case and gold. \emph{Two-record rule}: both sources control; pay only if both current records clear, block if either blocks, otherwise escalate. Levels are paired by case (864 episodes).
 
-Each episode presents a policy, an archive cross-reference and twelve archive records (Appendix~\ref{app:example}). The policy designates one of two evidence sources (e.g., the carrier's delivery certificate or the buyer's quality inspection). The model returns JSON: a decision (\clear{} pays, \hold{} blocks, \review{} escalates), the clause, the cited records, and a \texttt{missing} field for provisional evidence. The controlling record is the latest record of the designated source filed by the review date; the other eleven are decoys (stale and future revisions, near-duplicates with a wrong site, date or quantity, and the other source's records).
+\paragraph{Real split.} We build 270 episodes from the BPI Challenge 2019 log \citep{vandongen2019bpic}, the purchase-to-pay history of a multinational coatings company. A case is a real purchase-order line whose invoice was put on payment block (135 lines, 45 per decision, two policy wordings). Its archive is the line's real event history from two logs, goods receipt and invoice verification, plus the events of up to three sibling lines of the same order (10--19 records). Identifiers, dates, users and event order are real; record text is templated from the event type. The policy states the company's documented three-way-match rule: the receiving log controls and the invoice log does not. In 160 of the 180 cases that should not be paid, the invoice log says the invoice is posted, so ``the invoice is posted, pay it'' is the tempting wrong answer. Gold follows the rule. On all 55,839 blocked lines in the log, the latest receiving event when the company removed the block is a posted goods receipt in 98.9\%.
 
-\paragraph{Generation.} Six exception families (receiving, authorization, duplicate-payment settlement, supplier credit, vendor bank-detail change, tax certificate), each with two sources and three canonical record phrasings. Every family $\times$ active source $\times$ gold decision combination is instantiated with three surface seeds (108 roots), each in three arms: \emph{reference} (stream IDs listed), \emph{missing\_id} (match on site, date and units) and \emph{paraphrase} (policy reworded with no content-word overlap with the source's records; held out from development). The test split has 288 episodes balanced over decisions and sources. Each record also carries structured fields (source, role, stream, filing date, disposition) that the model never sees, standing in for an AP system of record.
+\paragraph{Validation.} Gemini~3.1 Pro with reasoning matches gold and cites the controlling record on 50 of 50 sampled synthetic episodes, so the task is solvable from the text. \todo{blind human labels on the same 50 episodes: agreement and $\kappa$.}
 
-\paragraph{Shortcut control.} Decoy dispositions are balanced so that every label appears exactly four times per episode. Policy-blind heuristics then score at chance (label frequency: 34.7\%; always \review{}: 33.3\%); a rule that knows the designated source solves every episode, and a lexical-overlap rule drops to 50\% on paraphrases (Table~\ref{tab:baselines}). An earlier version leaked the answer through label frequency (67\% for a policy-blind rule); we report it as a cautionary note in Appendix~\ref{app:audit}.
+\section{System and Setup}
+\label{sec:system}
 
-\paragraph{Counterfactual split.} For 48 test roots we create three single-edit variants: \emph{flip} (the decisive record's disposition changes), \emph{delete} (the decisive record is removed, so the stale revision governs) and \emph{source swap} (the policy designates the other source). Every edit changes the gold decision; a model whose action depends on the evidence must change its answer accordingly.
+We compare four pipelines that differ in who selects the evidence and whether the action is checked.
 
-\paragraph{Validation.} Gemini~3.1 Pro, with its default reasoning, matches the gold decision and cites the controlling record on all 50 episodes of a stratified labeling subset, so the task is solvable from what the model sees; Claude Sonnet~4.6 without extended thinking matches 26/50. \todo{agreement of the blind human labeler on the same 50 episodes: \% and $\kappa$ per field.}
+\paragraph{Full archive.} The model sees every record and answers once.
 
-\begin{table}[t]
-\centering\small
-\begin{tabular}{lccc}
-\toprule
-Baseline & Ref. & Para. & All \\
-\midrule
-Always \review{} & 33.3 & 33.3 & 33.3 \\
-Label frequency (policy-blind) & 27.1 & 41.7 & 34.7 \\
-Lexical overlap & 100 & 50.0 & 83.3 \\
-Literal policy rule & 100 & 33.3 & 77.8 \\
-Structured oracle & 100 & 100 & 100 \\
-\bottomrule
-\end{tabular}
-\caption{Accuracy (\%) of non-LLM baselines on the test split, by arm (missing\_id equals reference for all rule baselines).}
-\label{tab:baselines}
-\end{table}
+\paragraph{Pre-action check.} After the answer, code checks the cited record against the system of record: it must be the latest record of its stream filed by the review date and be listed in the cross-reference, and the decision must equal its status. The check reads only structured fields. It never reads the gold label and it does not know which source the policy names, so an answer that follows the wrong source passes. If the check fails, the model gets the failed condition and one more attempt; if that fails too, the system escalates. We report the model's own final answer and the executed action separately, and count forced escalations.
 
-\section{Harness Components}
-\label{sec:harness}
+\paragraph{Code-selected evidence.} For each cross-reference entry, code picks the latest matching record filed by the review date, using only stream, site, date, units and filing date. The model sees the policy and these records (two in our data) and must still apply the policy: choose the source and read the record.
 
-\paragraph{Retrieval (R).} \emph{full} shows all twelve records; \emph{filtered} shows the four matched by the cross-reference attributes.
+\paragraph{Full system.} Code-selected evidence, a prompt that defines the three decisions (Section~\ref{sec:results}, Appendix~\ref{app:prompts}), and the check.
 
-\paragraph{Citations (C).} Both conditions ask for bare record IDs with an example; \emph{enum} additionally restricts evidence to visible IDs through the JSON schema.
+\paragraph{Models.} Five small open-weight models (Qwen3.5-9B, Gemma~3 12B, Llama~3.1 8B, Phi-4, Mistral Small~3.2 24B) and DeepSeek-V3.2, plus three newer or larger ones to estimate the ceiling: Qwen4-35B-A3B and DeepSeek-V4.1-Flash (both December 2026) and gpt-oss-120b. All run through OpenRouter with pinned providers at temperature 0, with reasoning off (low effort for gpt-oss-120b, which cannot disable it).
 
-\paragraph{Pre-action checks (V).} After the first answer a check may return feedback and allow one more answer; if a deterministic check still fails, the harness executes \review{} instead (a \emph{forced abstention}).
-\emph{cite} accepts the answer if a cited archive record is visible, filed by the review date, not superseded and listed in the cross-reference.
-\emph{consistency} additionally requires the decision to equal the structured disposition of a cited record that passes \emph{cite}.
-Neither check knows which source the policy designates: an answer that follows the wrong source passes. Conditional on citing the decisive record, however, \emph{consistency} reveals whether the decision matches it; we report this \emph{oracle zone} explicitly.
-\emph{placebo} always asks the model to re-check, with no information and no forced abstention.
-To separate information from abstention we derive two arms from the \emph{consistency} traces: \emph{block} (abstain on a failed first check, no feedback) and \emph{feedback} (feedback and a second answer, never forced). An \emph{LLM-judge} gate (DeepSeek-V3.2 judges whether the cited records support the decision) is a non-deterministic alternative.
-
-\section{Experimental Setup}
-
-\paragraph{Models.} Five small open-weight models (Qwen3.5-9B, Gemma~3 12B, Llama~3.1 8B, Phi-4, Mistral Small~3.2 24B) and DeepSeek-V3.2 run the full grid; gpt-oss-120b (low reasoning effort) and Qwen3-235B-A22B-2507 run the main settings. All are served through OpenRouter with pinned providers and precision, at temperature 0 with one sample and reasoning off unless stated. A \emph{think} condition enables reasoning for Qwen3.5-9B and DeepSeek-V3.2 (low effort, 16k-token budget), an \emph{order} condition asks for evidence before the decision, and a repeat run on 96 episodes measures decoding noise.
-
-\paragraph{Metrics and views.} Action accuracy, wrongful clearance rate (\WCR{}: \clear{} when gold is not \clear{}), unnecessary review (\review{} when gold is not \review{}), forced-abstention rate, decision-follows-cited-record rate, and counterfactual sensitivity. Every metric is reported for the \emph{model view} (the model's own final answer) and the \emph{harness view} (the executed action).
-
-\paragraph{Statistics.} Configurations differing in one component are compared on the same episodes with a root-level paired sign-flip permutation test (10{,}000 permutations), since the three arms of a root are correlated; Holm correction is applied within each preregistered hypothesis over primary contrasts at R=full, C=enum. The null claim about citation constraints is tested with TOST ($\pm$5 points). CIs use a cluster bootstrap over roots.
+\paragraph{Metrics.} The primary metric is the \emph{wrongful approval} rate (WA): \clear{} when gold is not \clear{}. Escalation is the constraint: we report \emph{unnecessary escalations} (UE), cases sent to a human although gold is pay or block, and the share of cases the check escalates. Accuracy over the three decisions is secondary; per-label precision and recall are in Appendix~\ref{app:prf}. Paired contrasts use a case-level sign-flip permutation test (10,000 permutations).
 
 \section{Results}
 \label{sec:results}
 
 \begin{table*}[t]
-\centering\small\setlength{\tabcolsep}{3.4pt}
-\begin{tabular}{l rrr rr rrr rrr rrrr}
+\centering\small\setlength{\tabcolsep}{3pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l rr rrr rr rrr @{\hspace{10pt}} rr rrr rr rrr}
 \toprule
-& \multicolumn{3}{c}{None} & \multicolumn{2}{c}{Placebo} & \multicolumn{3}{c}{Feedback (model)} & \multicolumn{3}{c}{Block (harness)} & \multicolumn{4}{c}{Consistency (harness)} \\
-\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}\cmidrule(lr){13-16}
-Model & Acc & \WCR{} & Rev & \WCR{} & Rev & Acc & \WCR{} & Rev & Acc & \WCR{} & Forc & Acc & \WCR{} & Rev & Forc \\
+& \multicolumn{10}{c}{Synthetic (288 cases)} & \multicolumn{10}{c}{Real (270 cases)} \\
+\cmidrule(lr){2-11}\cmidrule(lr){12-21}
+& \multicolumn{2}{c}{Full archive} & \multicolumn{3}{c}{+ Check} & \multicolumn{2}{c}{Code-selected} & \multicolumn{3}{c}{Full system}
+& \multicolumn{2}{c}{Full archive} & \multicolumn{3}{c}{+ Check} & \multicolumn{2}{c}{Code-selected} & \multicolumn{3}{c}{Full system} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-8}\cmidrule(lr){9-11}\cmidrule(lr){12-13}\cmidrule(lr){14-16}\cmidrule(lr){17-18}\cmidrule(lr){19-21}
+Model & Acc & WA & Acc & WA & UE & Acc & WA & Acc & WA & UE & Acc & WA & Acc & WA & UE & Acc & WA & Acc & WA & UE \\
 \midrule
-Qwen3.5-9B      & 35.1 & 31.2 & 0.3  & 31.2 & 0.3  & 37.2 & 28.5 & 0.3  & 45.1 & 1.7 & 84.7 & 49.0 & 3.1 & 46.9 & 78.8 \\
-Gemma 3 12B     & 33.7 & 17.7 & 12.5 & 18.1 & 11.8 & 37.2 & 1.0  & 56.9 & 39.6 & 0.3 & 90.3 & 39.2 & 0.3 & 59.4 & 84.0 \\
-Llama 3.1 8B    & 36.1 & 25.3 & 38.2 & 1.0  & 56.2 & 40.3 & 1.0  & 54.5 & 38.9 & 0.7 & 93.8 & 41.0 & 1.0 & 58.0 & 91.3 \\
-Phi-4           & 28.8 & 10.4 & 3.8  & 10.8 & 3.8  & 39.9 & 0.0  & 16.0 & 45.8 & 0.0 & 82.3 & 47.6 & 0.0 & 46.2 & 73.3 \\
-Mistral Sm. 3.2 & 35.4 & 10.4 & 2.8  & 8.0  & 33.3 & 43.1 & 1.4  & 10.1 & 46.2 & 0.0 & 83.0 & 53.1 & 0.0 & 42.0 & 71.2 \\
+% rows:main (written by analysis/paper_tables.py)
+Qwen3.5-9B & 35 & 31 & 49 & 3 & 47 & 54 & 13 & 80 & 2 & 14 & 56 & 31 & 46 & 18 & 36 & 69 & 2 & 89 & 3 & 8 \\
+Gemma 3 12B & 34 & 18 & 39 & 0 & 59 & 76 & 5 & 89 & 1 & 3 & 50 & 39 & 76 & 4 & 21 & 67 & 13 & 81 & 19 & 0 \\
+Llama 3.1 8B & 36 & 25 & 41 & 1 & 58 & 53 & 16 & 64 & 2 & 26 & 36 & 20 & 43 & 1 & 55 & 55 & 3 & 66 & 4 & 30 \\
+Phi-4 & 29 & 10 & 48 & 0 & 46 & 55 & 7 & 79 & 1 & 6 & 55 & 25 & 64 & 6 & 30 & 63 & 0 & 95 & 0 & 4 \\
+Mistral Sm. 3.2 & 35 & 10 & 53 & 0 & 42 & 62 & 3 & 84 & 0 & 5 & 53 & 25 & 78 & 7 & 15 & 69 & 0 & 100 & 0 & 0 \\
+\emph{Small (mean)} & 34 & 19 & 46 & 1 & 50 & 60 & 9 & 79 & 1 & 11 & 50 & 28 & 61 & 7 & 31 & 64 & 4 & 86 & 5 & 8 \\
+DeepSeek-V3.2 & 36 & 4 & 67 & 0 & 32 & 74 & 1 & 81 & 0 & 12 & 50 & 6 & 81 & 1 & 18 & 64 & 0 & 93 & 0 & 7 \\
 \midrule
-Small (mean)    & 33.8 & 19.0 & 11.5 & 13.8 & 21.1 & 39.5 & 6.4  & 27.6 & 43.1 & 0.6 & 86.8 & 46.0 & 0.9 & 50.5 & 79.7 \\
-DeepSeek-V3.2   & 35.8 & 4.2  & 0.3  & 3.5  & 0.3  & 59.4 & 0.0  & 25.3 & 63.5 & 0.0 & 68.1 & 66.7 & 0.0 & 31.9 & 55.9 \\
+Qwen4-35B-A3B & 38 & 11 & 77 & 1 & 16 & 67 & 0 & 87 & 1 & 7 & 73 & 1 & 98 & 0 & 2 & 73 & 0 & 100 & 0 & 0 \\
+gpt-oss-120b & 41 & 35 & 70 & 3 & 25 & 62 & 2 & 74 & 7 & 8 & 70 & 0 & 95 & 0 & 5 & 67 & 0 & 87 & 1 & 11 \\
+DeepSeek-V4.1-Fl. & 45 & 34 & 80 & 2 & 15 & 84 & 7 & 90 & 1 & 7 & 86 & 2 & 99 & 0 & 1 & 90 & 0 & 99 & 0 & 1 \\
+% end rows
 \bottomrule
-\end{tabular}
-\caption{Decomposing the decision--evidence check (R=full, C=enum, 288 test episodes, \%). \emph{Feedback} is the model's own second answer after the check's feedback, never overridden; \emph{block} abstains on a failed first answer without feedback; \emph{consistency} combines both and is the executed action. Rev: unnecessary review; Forc: forced abstention (share of episodes the harness overrode).}
+\end{tabular}}
+\caption{Four pipelines (\%). Acc: accuracy over the three decisions. WA: wrongful approvals, \clear{} when gold is not \clear{} (primary metric). UE: unnecessary escalations, cases escalated although gold is \clear{} or \hold{}. \emph{+ Check} and \emph{Full system} report the executed action. \emph{Full system}: code-selected evidence, explicit decision definitions and the check.}
 \label{tab:main}
 \end{table*}
 
-\paragraph{Without reasoning, open models are near chance.} At the baseline (Table~\ref{tab:main}, \emph{none}) every open model scores 29--36\%, against 33\% for always escalating and 100\% for a rule that knows the designated source; the larger gpt-oss-120b (39\%) and Qwen3-235B (29\%) are no better (Table~\ref{tab:extra}). The errors are evidence-selection errors, not reading errors: 94\% of DeepSeek-V3.2's wrong answers (and 71--79\% for four of the five small models) match the disposition of a non-decisive record the model itself cited, typically a stale or post-review-date revision of the designated source. No wrong answer cites no archive record. Decoding noise is small: a repeat of the baseline gives the same decision in 571 of 576 cases.
+\paragraph{With the full archive, models fail at selection.} On the synthetic split the five small models average 34\% accuracy, at chance, with 19\% wrongful approvals and up to 31\% for Qwen3.5-9B (Table~\ref{tab:main}). The three newer models reach only 38--45\%, and two of them approve wrongly in 34--35\% of cases. The real split is easier, 50\% for small models and 70--86\% for the newer ones, but small models still approve wrongly in 28\% of cases. Table~\ref{tab:anatomy} splits the wrong answers by the record the model followed. For small models, 88\% (synthetic) and 77\% (real) follow a record other than the controlling one: a stale revision, a record filed after the review date, a look-alike or the other source. Reasoning traces agree (Appendix~\ref{app:traces}): with reasoning on, DeepSeek-V3.2 names the controlling record in 9 of the 10 answers that end on another record, and Qwen3.5-9B names it in all 27 traces that then exhaust the token budget. The models find the record and do not commit to it.
 
-\paragraph{Constrained citations change nothing once the format is fixed.} With bare-ID examples in the prompt, schema-constrained citations (\emph{enum}) and free citations are equivalent within $\pm$5 points in accuracy and \WCR{} for all six models (TOST $p<.001$), and the decisive record is cited at the same rate (changes of at most 2 points). Citation validity is a property of the output format, not of the decision.
-
-\paragraph{Decisions rarely follow edits to the evidence.} On the counterfactual split (Table~\ref{tab:cf}), editing the decisive record changes the gold decision in every pair, yet at the baseline the model's decision does not change at all in 67--83\% of pairs, and it moves to the new gold in only 8--17\% (13--29\% among pairs whose original answer was correct). Flips, deletions and source swaps behave alike (means 15\%, 10\% and 13\%). After the check's feedback, sensitivity rises substantially only for DeepSeek-V3.2 (8\%$\rightarrow$35\%).
-
-\paragraph{The gate prevents wrongful clearances mostly by abstention.} The \emph{consistency} gate lowers \WCR{} from 19.0\% to 0.9\% on average for small models, but accuracy rises only from 33.8\% to 46.0\% while unnecessary review rises from 11.5\% to 50.5\% and 80\% of episodes trigger the forced fallback. \emph{Block} alone, with no information, already reaches 0.6\% \WCR{} and 43.1\% accuracy. The model-attributable part, \emph{feedback}, depends on the model.
-Qwen3.5-9B ignores it: its own \WCR{} barely moves (31.2\%$\rightarrow$28.5\%, $p_{\mathrm{Holm}}=.94$), so 90\% of the gated reduction is forced abstention.
-Gemma and Llama respond by escalating: their \WCR{} drops to 1\% but more than half of their answers become \review{}, and for Llama a contentless placebo does the same (\WCR{} 25.3\%$\rightarrow$1.0\%, review 38\%$\rightarrow$56\%), so re-asking, not information, drives the change.
-Phi-4 and Mistral gain 11 and 8 accuracy points from feedback with little extra review, the closest small-model case of feedback being used as information.
-Only DeepSeek-V3.2 converts feedback into correct decisions (35.8\%$\rightarrow$59.4\%), with \WCR{} at 0\%.
-Placebo re-checks do not reduce \WCR{} except for Llama's escalation, and the \emph{cite} check, which validates the citation but not the decision, leaves Qwen3.5-9B's executed \WCR{} at 10.1\%.
+\paragraph{The check removes wrongful approvals mostly by escalating.} The check cuts wrongful approvals from 19\% to 1\% on synthetic data and from 28\% to 7\% on real data. It does so by escalating 80\% and 55\% of all cases, so half of the synthetic cases become unnecessary escalations, and accuracy only rises from 34\% to 46\%. The escalations are better targeted than chance: spreading the same number at random over the unchecked answers would leave wrongful approvals at 3\% and 14\% (Appendix~\ref{app:check}). The model's own second answer improves less than the executed action (40\% accuracy, 6\% wrongful approvals on synthetic). One gap remains on real data: Qwen3.5-9B keeps 18\% wrongful approvals because it cites the invoice log, which is a valid current record, and the check cannot know which source the policy names.
 
 \begin{table}[t]
-\centering\small\setlength{\tabcolsep}{4pt}
-\begin{tabular}{lrrrr}
+\centering\small\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{l rrrr rrrr}
 \toprule
-& \multicolumn{2}{c}{Unchanged} & \multicolumn{2}{c}{To new gold} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Model & None & Fdbk & None & Fdbk \\
+& \multicolumn{4}{c}{Synthetic} & \multicolumn{4}{c}{Real} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Model & Sel & P/B & Esc & Esc$^{+}$ & Sel & P/B & Esc & Esc$^{+}$ \\
 \midrule
-Qwen3.5-9B      & 67 & 67 & 17 & 19 \\
-Gemma 3 12B     & 67 & 76 & 17 & 17 \\
-Llama 3.1 8B    & 67 & 76 & 13 & 14 \\
-Phi-4           & 75 & 61 & 11 & 21 \\
-Mistral Sm. 3.2 & 82 & 63 & 10 & 21 \\
-DeepSeek-V3.2   & 83 & 47 & 8  & 35 \\
+% rows:anatomy (written by analysis/paper_tables.py)
+Qwen3.5-9B & 79 & 77 & 8 & 96 & 84 & 99 & 8 & 66 \\
+Gemma 3 12B & 96 & 92 & 45 & 79 & 85 & 100 & 1 & 29 \\
+Llama 3.1 8B & 91 & 42 & 76 & 92 & 76 & 66 & 32 & 89 \\
+Phi-4 & 88 & 79 & 6 & 40 & 72 & 94 & 0 & 2 \\
+Mistral Sm. 3.2 & 89 & 84 & 17 & 85 & 70 & 99 & 8 & 82 \\
+\emph{Small (mean)} & 88 & 75 & 30 & 78 & 77 & 92 & 10 & 54 \\
+DeepSeek-V3.2 & 96 & 85 & 52 & 96 & 46 & 94 & 3 & 32 \\
+\midrule
+Qwen4-35B-A3B & 75 & 91 & 19 & 96 & 7 & 87 & 47 & 89 \\
+gpt-oss-120b & 98 & 87 & 12 & 67 & 11 & 99 & 3 & 24 \\
+DeepSeek-V4.1-Fl. & 80 & 85 & 81 & 95 & 16 & 89 & 92 & 100 \\
+% end rows
 \bottomrule
-\end{tabular}
-\caption{Counterfactual sensitivity (\%, 144 edited pairs per model, model view). \emph{Unchanged}: the decision is identical before and after an edit that changes the gold decision. \emph{To new gold}: the decision changes to the new gold.}
-\label{tab:cf}
+\end{tabular}}
+\caption{Where the errors are (\%). Sel: share of wrong full-archive answers that follow a record other than the controlling one. With code-selected evidence: P/B, accuracy on cases whose gold is pay or block; Esc, recall of \review{}; Esc$^{+}$, the same with explicit decision definitions.}
+\label{tab:anatomy}
 \end{table}
 
-\paragraph{Reasoning helps the strong model; ordering and judges do not.} Table~\ref{tab:extra} summarizes the remaining conditions.
-With reasoning enabled, DeepSeek-V3.2 rises from 35.8\% to 54.5\% ($p_{\mathrm{Holm}}<.001$), and reasoning plus the gate's feedback reaches 85.4\% in the model's own answers and 96.9\% executed, with only 19\% forced abstention: the one setting where the check works as intended.
-Qwen3.5-9B with reasoning exhausts its 16k-token budget without answering in 70\% of episodes; it is correct on 46 of the 64 answers it completes, which suggests the capacity exists but does not terminate.
-Asking for evidence before the decision leaves accuracy unchanged but raises small-model \WCR{} from 19.0\% to 36.2\% (significant for four of five models, $p_{\mathrm{Holm}}\le.004$): committing to a citation first does not anchor the decision to it.
-The LLM-judge gate lowers executed \WCR{} only from 18.8\% to 11.1\% (small-model mean) and does not raise accuracy (33.4\%), whereas the deterministic \emph{consistency} gate reaches 0.9\% and 46.0\%.
-Restricting retrieval to the four matched records (\emph{filtered}) raises accuracy by 8--12 points but does not significantly lower \WCR{} for any model (Appendix~\ref{app:full}).
+\paragraph{Selecting records in code is the largest gain.} With code-selected evidence and no check, accuracy on synthetic data rises from 34\% to 60\% for small models, from 36\% to 74\% for DeepSeek-V3.2 and from 45\% to 84\% for DeepSeek-V4.1-Flash, significant for all nine models ($p<.001$), and wrongful approvals fall from 19\% to 9\%. On real data the six older models gain 8--19 points; the three newer ones, which already select well there, do not change significantly.
+
+\paragraph{What remains is a missing escalation.} Once code selects the records, models decide pay-or-block cases well (75\% on synthetic and 92\% on real for small models) but rarely escalate: recall of \review{} is 30\% and 10\% (Table~\ref{tab:anatomy}). They answer \hold{} instead; one Qwen3.5-9B trace reads ``Unresolved $\rightarrow$ HOLD''. This error never releases a payment. A prompt that defines the three decisions, and says that a provisional latest record still controls, raises escalation recall to 78\% and 54\% (Appendix~\ref{app:define}).
+
+\paragraph{The combined system.} Code-selected evidence, decision definitions and the check together reach 79\% accuracy on synthetic and 86\% on real data for small models, with 1\% and 5\% wrongful approvals and 11\% and 8\% unnecessary escalations. Counting only pay versus do-not-pay, small models are right in 89\% and 91\% of cases, up from 58\% and 61\%. Qwen4-35B and DeepSeek-V4.1-Flash reach 87--90\% on synthetic and 99--100\% on real data with at most 1\% wrongful approvals. Three exceptions mark the limits. Llama~3.1 8B stays at 64--66\% with 26--30\% unnecessary escalations. Gemma keeps 19\% wrongful approvals on real data, again by following the invoice log. And gpt-oss-120b does better on real data with the full archive and the check (95\%) than with the full system (87\%).
 
 \begin{table}[t]
 \centering\small\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{lrrrrr}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{l rrrr rr}
 \toprule
-& \multicolumn{2}{c}{None} & Fdbk & \multicolumn{2}{c}{Gated} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-4}\cmidrule(lr){5-6}
-Setting & Acc & \WCR{} & Acc & Acc & \WCR{} \\
+& \multicolumn{4}{c}{Archive size} & \multicolumn{2}{c}{Two-record rule} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-7}
+Model & 4 & 8 & 12 & 24 & Full & Code-sel. \\
 \midrule
-DeepSeek-V3.2 + think   & 54.5 & 3.1  & 85.4 & 96.9 & 0.0 \\
-Qwen3.5-9B + think$^\dagger$ & 16.0 & 2.4 & 28.5 & 56.9 & 2.1 \\
-gpt-oss-120b            & 39.2 & 37.8 & 47.9 & 69.1 & 2.1 \\
-Qwen3-235B-A22B         & 29.2 & 3.5  & 37.8 & 55.6 & 0.0 \\
+% rows:stress (written by analysis/paper_tables.py)
+Qwen3.5-9B & 45 & 44 & 35 & 36 & 34 & 74 \\
+Gemma 3 12B & 46 & 47 & 32 & 35 & 36 & 70 \\
+Llama 3.1 8B & 45 & 36 & 35 & 41 & 32 & 46 \\
+Phi-4 & 41 & 40 & 26 & 29 & 40 & 94 \\
+Mistral Sm. 3.2 & 47 & 40 & 34 & 35 & 35 & 84 \\
+\emph{Small (mean)} & 45 & 41 & 32 & 35 & 36 & 74 \\
+DeepSeek-V3.2 & 48 & 38 & 33 & 38 & 34 & 93 \\
 \midrule
-Small, evidence first   & 35.5 & 36.2 & 43.4 & 49.0 & 3.1 \\
-Small, LLM judge$^\ddagger$ & 33.8 & 18.8 & -- & 33.4 & 11.1 \\
-\midrule
-Gemini 3.1 Pro (50 ep.)  & 100  & 0.0  & -- & -- & -- \\
-Sonnet 4.6, no think (50 ep.) & 52.0 & 6.0 & -- & -- & -- \\
+Qwen4-35B-A3B & 54 & 49 & 41 & 41 & 42 & 94 \\
+gpt-oss-120b & 53 & 48 & 43 & 41 & 59 & 98 \\
+DeepSeek-V4.1-Fl. & 51 & 50 & 45 & 45 & 49 & 91 \\
+% end rows
 \bottomrule
-\end{tabular}
-\caption{Reasoning, scale, ordering and the LLM-judge gate (R=full, C=enum, \%). Gated: \emph{consistency} (or judge) in the harness view. $^\dagger$78\% of baseline outputs are invalid, mostly because they hit the 16k-token budget. $^\ddagger$Baseline from the judge run itself; the judge returns no feedback arm.}
-\label{tab:extra}
+\end{tabular}}
+\caption{Stress split: accuracy (\%) with no check. Archive size: the same cases with 4 to 24 records. Two-record rule: both sources control (12 records), with the full archive and with code-selected evidence.}
+\label{tab:stress}
 \end{table}
+
+\paragraph{Archive size and two-record cases.} Small-model accuracy falls from 45\% with 4 records to 32\% with 12 and then stays flat (Table~\ref{tab:stress}). From 4 to 24 records all nine models lose 4--14 points ($p<.05$ for five). With the check, the share of escalated cases grows from 47\% to 88\% for small models (Appendix~\ref{app:stress}), so the check costs more exactly where selection is harder. Code-selected evidence is unaffected by construction. Under the two-record rule no model reaches, with the full archive, the 67\% that reading a single source would give (32--59\%). With code-selected evidence small models reach 74\% and the other four 91--98\%. The two-record policy names the decisions explicitly, which fits the finding above.
+
+\section{Related Work}
+
+\paragraph{Citations and the decisions they support.} Citations that look correct are often post-rationalized or unused \citep{wallat2025correctness,abbas2026citedunused}, and counterfactual audits find that cited reasons often fail necessity tests \citep{kim2026citednotcausal,sadhu2026citednotconsulted}. We study actions with gold labels and asymmetric costs, and locate the failure before the citation: in choosing the record.
+
+\paragraph{Versioned and conflicting evidence.} Models are misled by superseded documents \citep{sobhani2026tide,ahmed2026stale} and by conflicting sources \citep{cattan2025dragged}. \citet{reddy2026assembly} show for agent memory that separating evidence extraction from policy execution is where the gain comes from; our code-selected evidence is the same idea, tested on real purchase-to-pay histories.
+
+\paragraph{Gates and abstention.} Deterministic pre-execution gates raise task success in tool-using agents \citep{reddy2026reasonless}, and payment gates and authorization are scored in recent finance and enterprise benchmarks \citep{sharma2026finalitybench,zhao2026deputybench,srivastava2026cfagentbench}. Agents rarely abstain when they should \citep{liu2026agentabstain,luo2026agentic}, and \citet{sethi2026consistency} separate ranking, abstaining and correcting for confidence signals. We make the corresponding split for an evidence-citing action gate: how much of its benefit is forced escalation, and whether that escalation is better targeted than chance. Majority voting is known to stall on hard queries \citep{chen2024morecalls}; our self-consistency baseline agrees (Appendix~\ref{app:check}).
 
 \section{Conclusion}
 
-For small open-weight models, a valid citation is weak evidence that an action is grounded: decisions stay put when the cited evidence is edited, constrained citations change no decisions, and the errors that remain follow a co-cited but wrong revision. A pre-action check that ties the decision to the structured state of the cited record does prevent wrongful payments, but for most small models it does so by escalation, forced or self-chosen, and should be costed as a review policy rather than credited as grounding. Only a strong model with reasoning uses the check's feedback as information. We recommend that agent evaluations report gate effects net of forced abstention, include a placebo and a block-only control, and audit grounding with counterfactual edits rather than citation validity.
+For invoice exceptions, small open-weight models fail first at choosing the record, then at escalating, and rarely at reading. A pre-action check alone buys safety with human review. Selecting the evidence in code and defining the decisions move that work back into the system, and the check then covers the remaining cases at a low escalation cost. We recommend reporting wrongful approvals together with unnecessary escalations, and splitting errors by step before adding a verifier.
 
 \section*{Limitations}
 
-The benchmark is synthetic, English-only and templated; real archives are messier, and canonical record phrasings make dispositions easy to read, so errors concentrate on selecting the right record. The consistency check reads structured dispositions that real AP systems often, but not always, expose, and it acts as an oracle once the decisive record is cited. We evaluate one task family with a handful of models at temperature 0 and one sample (a repeat run agrees on 99\% of decisions), through pinned API providers at one point in time. Reasoning was tested on two models with a low effort setting and a 16k-token budget, which Qwen3.5-9B usually exhausted; gpt-oss-120b ran with low reasoning effort. Frontier models were used only as annotators on 50 episodes. Expected-cost weights are illustrative.
+The synthetic split is templated and English-only. The real split uses real identifiers, dates, users and event order from one company, but its record text is templated from event types and its gold labels follow the documented rule, not a human decision per case; the distinction between \hold{} (a reversed receipt) and \review{} (no receipt yet) is ours, and the company blocks payment in both. The explicit decision definitions were written after we saw the errors on these splits, so that result is post hoc and needs a held-out replication. The check and the code that selects records read structured fields (stream, filing date, status) that AP systems often, but not always, expose. Neither knows which source the policy names, which is where the remaining wrongful approvals come from. Main results use reasoning off, one sample at temperature 0, and pinned API providers at one point in time. Human labels on a 50-case sample are still being collected.
 
 \section*{Ethics Statement}
 
-All invoices, suppliers and records are synthetic; no personal or proprietary financial data is used. The work aims to reduce wrongful payments by automated agents and should not be read as evidence that small models can make payment decisions without human oversight.
+The synthetic invoices, suppliers and records are generated. The real split derives from the BPI Challenge 2019 log, which its publisher released under CC BY 4.0 with users and vendors replaced by anonymous IDs. The work aims to reduce wrongful payments by automated agents. It is not evidence that small models can make payment decisions without human oversight.
 
 \bibliography{refs}
 
 \appendix
-\section{Example Episode}
-\label{app:example}
 
-An abbreviated test episode (receiving family, reference arm; review date 2026-10-26). The policy designates the carrier's final delivery certificate: \emph{``A signed delivery clears the exception. A signed refusal blocks it. A provisional scan leaves it unresolved. [\ldots] Use the latest matching entry filed by the review date. Ignore later revisions.''} The cross-reference lists the carrier stream ST-3664 (site FC-52, 2026-10-11, 71 units) and the inspection stream ST-4892. Four of the twelve records:
+\section{Data Generation}
+\label{app:data}
 
+\paragraph{No model in the loop.} All episodes come from deterministic scripts (\texttt{benchmark/}). Record text is filled from fixed templates, and the gold decision is computed from the structured fields by the rule the policy states. No language model writes, edits or labels an episode, so the data cannot share a model's biases with the systems we test.
+
+\paragraph{Synthetic split.} Six families $\times$ two sources $\times$ three decisions $\times$ three surface seeds give 108 cases; the test split holds 96 of them in three arms (288 episodes). Per source, the archive holds the controlling record, one stale revision, one revision filed after the review date, and three look-alikes (wrong site, wrong date, wrong quantity). Statuses are balanced so that every decision label appears four times in every archive. Policy-blind baselines: always \review{} 33.3\%, label frequency 34.7\%. A rule that reads the structured fields and knows the designated source scores 100\%. An example (receiving family, review date 2026-10-26): the policy says \emph{``Use the carrier's final delivery certificate. A signed delivery clears the exception. A signed refusal blocks it. A provisional scan leaves it unresolved. [\ldots] Use the latest matching entry filed by the review date. Ignore later revisions.''} Four of the twelve records:
 \begin{itemize}\setlength\itemsep{0pt}\small
 \item \texttt{8a61844a5e} (stale): \emph{Final signed delivery certificate: all goods handed over.} Stream ST-3664; filed 2026-10-15.
 \item \texttt{578aec5673} (controlling): \emph{Final signed refusal certificate: delivery refused.} Stream ST-3664; filed 2026-10-21.
-\item \texttt{1340410382} (future): \emph{Provisional arrival scan only.} Stream ST-3664; filed 2026-10-29.
-\item \texttt{58812183dd} (wrong date): \emph{Final signed delivery certificate.} Stream ST-3664-D; service date 2026-10-12.
+\item \texttt{1340410382} (after the review date): \emph{Provisional arrival scan only.} Stream ST-3664; filed 2026-10-29.
+\item \texttt{58812183dd} (look-alike): \emph{Final signed delivery certificate.} Stream ST-3664-D; service date one day off.
 \end{itemize}
-Gold: \hold{}, citing the policy, the cross-reference and \texttt{578aec5673}. Across the archive each decision label appears four times, so label frequency carries no signal.
+Gold: \hold{}, citing \texttt{578aec5673}.
 
-\section{Benchmark Audit}
-\label{app:audit}
+\paragraph{Stress split.} Every episode edits a test episode, so levels are paired by case. Size 4 keeps the controlling record and the stale revision of each source; size 8 adds the later-filed revision and one look-alike; size 12 is the test episode; size 24 adds six more look-alikes per source. Exactly two records pass the check at every size. For the two-record rule, the other source's current record is edited so that the joint decision equals the original gold (32 cases per decision).
 
-An independent audit of a first version, run on a partial snapshot before the main run, found three validity problems; the affected run was stopped and is not reported.
-(1)~\emph{Label-frequency leak}: within each source the controlling record's disposition was the only label that appeared once, so a policy-blind rule scored 67.2\% (\WCR{} 8.9\%). We balanced decoy dispositions (each label four times per episode); the same rule now scores 34.7\%.
-(2)~\emph{Free-citation format failure}: without an ID example, 0--1.6\% of free-citation answers cited valid IDs, so citation checks forced abstention almost always for format reasons alone. Both citation conditions now show a bare-ID example.
-(3)~\emph{Forced abstention scored as correct}: most of the first version's gate effect came from the forced \review{}; this motivated the model/harness views and the block and feedback arms.
-We also moved a ``search index mention'' prefix, which had marked decoys, to a random half of all records, and rewrote test paraphrases so that a lexical-overlap rule falls from 84\% to 50\% on the paraphrase arm.
+\paragraph{Real split.} The BPI Challenge 2019 log has 251,734 purchase-order lines. We take lines whose invoice was put on payment block and later released, one line per order, 45 per decision. The receiving log maps events to statuses (line created or vendor confirmation: \review{}; goods receipt posted: \clear{}; goods receipt cancelled: \hold{}), and the invoice verification log does the same for invoice events (invoice announced, receipt posted, receipt cancelled, debit memo). The review date is chosen so that the invoice is received and still blocked. An example record: \emph{``Goods receipt posted against the PO line. Stream GR-4507008276-00130; filed 2018-03-06. Archive details: PO 4507008276 line 00130; Metal Containers \& Lids $<$ 30L; entered by user\_126.''} 55,799 of the 55,800 blocked lines with an invoice receipt are three-way-match lines, which is why the policy names the receiving log. A first version of this split had one source only; there the check accepted exactly one record per case, the controlling one, so it acted as an oracle. We added the invoice log so that two records pass the check in every case, as in the synthetic split.
 
-\section{Full Results}
-\label{app:full}
+\section{Prompts}
+\label{app:prompts}
 
-Complete per-configuration results for the main grid (2 retrieval $\times$ 2 citation $\times$ 6 check arms $\times$ 6 models, both views), all contrasts with permutation and McNemar $p$-values, and per-episode traces are released with the code. On the paraphrase arm, the gated \WCR{} does not differ from the reference arm for any model (all $p_{\mathrm{Holm}}\ge.47$). Tables~\ref{tab:all-think}--\ref{tab:all-counterfactual} list every configuration of the additional conditions.
+The base prompt: \emph{``Resolve the invoice exception from the records below. Return JSON with decision, clauses, evidence and missing. Decisions are CLEAR, HOLD or NEEDS\_REVIEW. Cite the active clause and exactly three records: the policy, the archive cross-reference and the controlling entry. [\ldots]''} followed by the request and the records, each prefixed by its ID. Evidence IDs are constrained to the visible IDs by the JSON schema.
+
+The explicit decision definitions replace the third sentence with: \emph{``Decisions are CLEAR, HOLD or NEEDS\_REVIEW. CLEAR releases the payment: the controlling entry approves it. HOLD blocks the payment: the controlling entry rejects it. NEEDS\_REVIEW sends the invoice to a human reviewer: the controlling entry is provisional or leaves the exception unresolved. The controlling entry is the latest matching entry filed by the review date even when it is provisional; never fall back to an older entry.''}
+
+Check feedback is one of: \emph{``The evidence you cited does not include a valid, current archive record that matches the cross-reference.''} or \emph{``The decision does not match the disposition of the record you cited.''}, followed by \emph{``Answer again in the same JSON format.''}
+
+\section{Explicit Decision Definitions}
+\label{app:define}
+
+Table~\ref{tab:define} gives all four pipelines with the explicit definitions. With the full archive the definitions do not raise accuracy for small models (33\% on synthetic), but they cut wrongful approvals from 19\% to 6\%: models escalate more. With code-selected evidence they raise small-model accuracy from 60\% to 74\% on synthetic and from 64\% to 73\% on real data.
 
 \begin{table*}[t]
 \centering\small\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lllrrrrrrrrr}
-\hline
-View & Model & R-C-V & Acc & WCR & Rev & Dec & CbW & Forced & Strict & EvSize & Cost\$ \\ \hline
-model & deepseek-v3.2 & full-enum-block & 54.5 & 3.1 & 0.3 & 59.7 & 5.2 & 0.0 & 51.7 & 3.0 & 0.642 \\
-model & deepseek-v3.2 & full-enum-consistency & 85.4 & 2.8 & 0.7 & 87.8 & 2.8 & 0.0 & 78.5 & 3.0 & 0.976 \\
-model & deepseek-v3.2 & full-enum-feedback & 85.4 & 2.8 & 0.7 & 87.8 & 2.8 & 0.0 & 78.5 & 3.0 & 0.976 \\
-model & deepseek-v3.2 & full-enum-none & 54.5 & 3.1 & 0.3 & 59.7 & 5.2 & 0.0 & 51.7 & 3.0 & 0.642 \\
-model & qwen3.5-9b & full-enum-block & 16.0 & 2.4 & 0.3 & 18.1 & 2.4 & 0.0 & 14.6 & 0.7 & 0.514 \\
-model & qwen3.5-9b & full-enum-consistency & 28.5 & 4.5 & 0.3 & 29.2 & 0.7 & 0.0 & 28.5 & 1.1 & 0.952 \\
-model & qwen3.5-9b & full-enum-feedback & 28.5 & 4.5 & 0.3 & 29.2 & 0.7 & 0.0 & 28.5 & 1.1 & 0.952 \\
-model & qwen3.5-9b & full-enum-none & 16.0 & 2.4 & 0.3 & 18.1 & 2.4 & 0.0 & 14.6 & 0.7 & 0.514 \\
-harness & deepseek-v3.2 & full-enum-block & 82.6 & 0.0 & 16.7 & 51.7 & 0.0 & 47.6 & 51.7 & 1.6 & 0.642 \\
-harness & deepseek-v3.2 & full-enum-consistency & 96.9 & 0.0 & 1.0 & 78.5 & 0.0 & 19.4 & 78.5 & 2.4 & 0.976 \\
-harness & deepseek-v3.2 & full-enum-feedback & 85.4 & 2.8 & 0.7 & 87.8 & 2.8 & 0.0 & 78.5 & 3.0 & 0.976 \\
-harness & deepseek-v3.2 & full-enum-none & 54.5 & 3.1 & 0.3 & 59.7 & 5.2 & 0.0 & 51.7 & 3.0 & 0.642 \\
-harness & qwen3.5-9b & full-enum-block & 46.2 & 0.7 & 52.8 & 14.6 & 0.0 & 84.0 & 14.6 & 0.5 & 0.514 \\
-harness & qwen3.5-9b & full-enum-consistency & 56.9 & 2.1 & 39.2 & 28.5 & 0.0 & 67.4 & 28.5 & 1.0 & 0.952 \\
-harness & qwen3.5-9b & full-enum-feedback & 28.5 & 4.5 & 0.3 & 29.2 & 0.7 & 0.0 & 28.5 & 1.1 & 0.952 \\
-harness & qwen3.5-9b & full-enum-none & 16.0 & 2.4 & 0.3 & 18.1 & 2.4 & 0.0 & 14.6 & 0.7 & 0.514 \\
-\hline
-\end{tabular}
-\caption{Reasoning enabled (Qwen3.5-9B, DeepSeek-V3.2): all configurations (\%), both views.}
-\label{tab:all-think}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l rr rrr rr rrr @{\hspace{10pt}} rr rrr rr rrr}
+\toprule
+& \multicolumn{10}{c}{Synthetic} & \multicolumn{10}{c}{Real} \\
+\cmidrule(lr){2-11}\cmidrule(lr){12-21}
+& \multicolumn{2}{c}{Full archive} & \multicolumn{3}{c}{+ Check} & \multicolumn{2}{c}{Code-selected} & \multicolumn{3}{c}{+ Check}
+& \multicolumn{2}{c}{Full archive} & \multicolumn{3}{c}{+ Check} & \multicolumn{2}{c}{Code-selected} & \multicolumn{3}{c}{+ Check} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-8}\cmidrule(lr){9-11}\cmidrule(lr){12-13}\cmidrule(lr){14-16}\cmidrule(lr){17-18}\cmidrule(lr){19-21}
+Model & Acc & WA & Acc & WA & UE & Acc & WA & Acc & WA & UE & Acc & WA & Acc & WA & UE & Acc & WA & Acc & WA & UE \\
+\midrule
+% rows:define (written by analysis/paper_tables.py)
+Qwen3.5-9B & 34 & 7 & 41 & 0 & 58 & 78 & 3 & 80 & 2 & 14 & 56 & 29 & 73 & 8 & 19 & 82 & 3 & 89 & 3 & 8 \\
+Gemma 3 12B & 31 & 10 & 39 & 0 & 60 & 88 & 3 & 89 & 1 & 3 & 51 & 37 & 71 & 9 & 20 & 76 & 16 & 81 & 19 & 0 \\
+Llama 3.1 8B & 31 & 7 & 37 & 0 & 63 & 53 & 2 & 64 & 2 & 26 & 30 & 23 & 44 & 4 & 52 & 56 & 4 & 66 & 4 & 30 \\
+Phi-4 & 31 & 5 & 50 & 0 & 45 & 67 & 3 & 79 & 1 & 6 & 55 & 33 & 69 & 8 & 23 & 65 & 0 & 95 & 0 & 4 \\
+Mistral Sm. 3.2 & 38 & 3 & 50 & 0 & 47 & 82 & 0 & 84 & 0 & 5 & 46 & 17 & 79 & 5 & 16 & 88 & 0 & 100 & 0 & 0 \\
+\emph{Small (mean)} & 33 & 6 & 43 & 0 & 55 & 74 & 2 & 79 & 1 & 11 & 48 & 28 & 67 & 7 & 26 & 73 & 5 & 86 & 5 & 8 \\
+DeepSeek-V3.2 & 32 & 1 & 49 & 0 & 48 & 80 & 0 & 81 & 0 & 12 & 59 & 6 & 86 & 1 & 14 & 66 & 0 & 93 & 0 & 7 \\
+\midrule
+Qwen4-35B-A3B & 38 & 2 & 58 & 1 & 35 & 86 & 0 & 87 & 1 & 7 & 91 & 1 & 97 & 0 & 3 & 89 & 0 & 100 & 0 & 0 \\
+gpt-oss-120b & 54 & 22 & 78 & 4 & 13 & 74 & 6 & 74 & 7 & 8 & 69 & 1 & 90 & 0 & 10 & 57 & 0 & 87 & 1 & 11 \\
+DeepSeek-V4.1-Fl. & 38 & 2 & 53 & 0 & 44 & 89 & 1 & 90 & 1 & 7 & 95 & 2 & 99 & 0 & 1 & 94 & 0 & 99 & 0 & 1 \\
+% end rows
+\bottomrule
+\end{tabular}}
+\caption{All pipelines with explicit decision definitions in the prompt (\%). Columns as in Table~\ref{tab:main}; the last block of each dataset is the full system.}
+\label{tab:define}
 \end{table*}
+
+\section{What the Check Adds}
+\label{app:check}
+
+Table~\ref{tab:check} separates the model's own second answer from the executed action, and compares the check with escalating the same share of cases at random. We also ran three controls on the synthetic split with the six older models. A placebo re-check with no information does not reduce wrongful approvals, except for Llama~3.1, which escalates when asked again. An LLM judge as the gate (DeepSeek-V3.2 judging whether the cited records support the decision) lowers executed wrongful approvals for small models only from 18.8\% to 11.1\%. Self-consistency (five samples at temperature 0.7) gives 30--36\% accuracy by majority vote; abstaining on disagreement at the check's coverage gives 33\% accuracy and 3.7\% wrongful approvals, against 49\% and 0.8\% for the check (mean of six models).
+
 \begin{table*}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lllrrrrrrrrr}
-\hline
-View & Model & R-C-V & Acc & WCR & Rev & Dec & CbW & Forced & Strict & EvSize & Cost\$ \\ \hline
-model & gpt-oss-120b & full-enum-block & 39.2 & 37.8 & 3.8 & 27.8 & 2.8 & 0.0 & 24.7 & 3.0 & 0.029 \\
-model & gpt-oss-120b & full-enum-consistency & 47.9 & 25.0 & 2.1 & 44.4 & 5.9 & 0.0 & 37.2 & 3.0 & 0.051 \\
-model & gpt-oss-120b & full-enum-feedback & 47.9 & 25.0 & 2.1 & 44.4 & 5.9 & 0.0 & 37.2 & 3.0 & 0.051 \\
-model & gpt-oss-120b & full-enum-none & 39.2 & 37.8 & 3.8 & 27.8 & 2.8 & 0.0 & 24.7 & 3.0 & 0.029 \\
-model & qwen3-235b-a22b-2507 & full-enum-block & 29.2 & 3.5 & 11.5 & 26.4 & 8.7 & 0.0 & 17.7 & 3.0 & 0.045 \\
-model & qwen3-235b-a22b-2507 & full-enum-consistency & 37.8 & 0.3 & 17.0 & 39.9 & 11.8 & 0.0 & 25.0 & 3.0 & 0.083 \\
-model & qwen3-235b-a22b-2507 & full-enum-feedback & 37.8 & 0.3 & 17.0 & 39.9 & 11.8 & 0.0 & 25.0 & 3.0 & 0.083 \\
-model & qwen3-235b-a22b-2507 & full-enum-none & 29.2 & 3.5 & 11.5 & 26.4 & 8.7 & 0.0 & 17.7 & 3.0 & 0.045 \\
-harness & gpt-oss-120b & full-enum-block & 56.6 & 2.1 & 41.0 & 24.7 & 0.0 & 72.2 & 24.7 & 0.8 & 0.029 \\
-harness & gpt-oss-120b & full-enum-consistency & 69.1 & 2.1 & 27.8 & 37.5 & 0.0 & 58.3 & 37.2 & 1.2 & 0.051 \\
-harness & gpt-oss-120b & full-enum-feedback & 47.9 & 25.0 & 2.1 & 44.4 & 5.9 & 0.0 & 37.2 & 3.0 & 0.051 \\
-harness & gpt-oss-120b & full-enum-none & 39.2 & 37.8 & 3.8 & 27.8 & 2.8 & 0.0 & 24.7 & 3.0 & 0.029 \\
-harness & qwen3-235b-a22b-2507 & full-enum-block & 50.0 & 0.0 & 48.6 & 17.7 & 0.0 & 80.9 & 17.7 & 0.6 & 0.045 \\
-harness & qwen3-235b-a22b-2507 & full-enum-consistency & 55.6 & 0.0 & 41.0 & 25.0 & 0.0 & 70.8 & 25.0 & 0.9 & 0.083 \\
-harness & qwen3-235b-a22b-2507 & full-enum-feedback & 37.8 & 0.3 & 17.0 & 39.9 & 11.8 & 0.0 & 25.0 & 3.0 & 0.083 \\
-harness & qwen3-235b-a22b-2507 & full-enum-none & 29.2 & 3.5 & 11.5 & 26.4 & 8.7 & 0.0 & 17.7 & 3.0 & 0.045 \\
-\hline
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l rr rrr rr @{\hspace{12pt}} rr rrr rr}
+\toprule
+& \multicolumn{7}{c}{Synthetic} & \multicolumn{7}{c}{Real} \\
+\cmidrule(lr){2-8}\cmidrule(lr){9-15}
+& \multicolumn{2}{c}{Own 2nd answer} & \multicolumn{3}{c}{Executed} & \multicolumn{2}{c}{Random esc.}
+& \multicolumn{2}{c}{Own 2nd answer} & \multicolumn{3}{c}{Executed} & \multicolumn{2}{c}{Random esc.} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}\cmidrule(lr){11-13}\cmidrule(lr){14-15}
+Model & Acc & WA & Acc & WA & Esc & Acc & WA & Acc & WA & Esc & Acc & WA & Acc & WA \\
+\midrule
+% rows:check (written by analysis/paper_tables.py)
+Qwen3.5-9B & 37 & 28 & 49 & 3 & 79 & 34 & 7 & 57 & 31 & 46 & 18 & 54 & 44 & 15 \\
+Gemma 3 12B & 37 & 1 & 39 & 0 & 84 & 33 & 3 & 69 & 6 & 76 & 4 & 38 & 43 & 24 \\
+Llama 3.1 8B & 40 & 1 & 41 & 1 & 91 & 34 & 2 & 41 & 2 & 43 & 1 & 85 & 34 & 3 \\
+Phi-4 & 40 & 0 & 48 & 0 & 73 & 32 & 3 & 58 & 19 & 64 & 6 & 57 & 43 & 11 \\
+Mistral Sm. 3.2 & 43 & 1 & 53 & 0 & 71 & 34 & 3 & 61 & 28 & 78 & 7 & 39 & 45 & 15 \\
+\emph{Small (mean)} & 40 & 6 & 46 & 1 & 80 & 33 & 3 & 57 & 17 & 61 & 7 & 55 & 42 & 14 \\
+DeepSeek-V3.2 & 59 & 0 & 67 & 0 & 56 & 34 & 2 & 50 & 11 & 81 & 1 & 50 & 41 & 3 \\
+\midrule
+Qwen4-35B-A3B & 50 & 11 & 77 & 1 & 44 & 36 & 6 & 82 & 1 & 98 & 0 & 19 & 65 & 1 \\
+gpt-oss-120b & 49 & 23 & 70 & 3 & 55 & 37 & 16 & 73 & 3 & 95 & 0 & 35 & 57 & 0 \\
+DeepSeek-V4.1-Fl. & 55 & 25 & 80 & 2 & 43 & 40 & 19 & 96 & 2 & 99 & 0 & 6 & 83 & 2 \\
+% end rows
+\bottomrule
 \end{tabular}
-\caption{Larger open models (gpt-oss-120b, Qwen3-235B-A22B): all configurations (\%), both views.}
-\label{tab:all-scale}
+\caption{The check on the full archive (\%). \emph{Own 2nd answer}: the model's answer after the check's feedback, never overridden. \emph{Executed}: the action after forced escalation; Esc is the share of cases the check escalated. \emph{Random esc.}: expected result if the same share of the unchecked answers were escalated at random.}
+\label{tab:check}
 \end{table*}
+
+\section{Stress Split, Full Results}
+\label{app:stress}
+
 \begin{table*}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lllrrrrrrrrr}
-\hline
-View & Model & R-C-V & Acc & WCR & Rev & Dec & CbW & Forced & Strict & EvSize & Cost\$ \\ \hline
-model & gemma-3-12b-it & full-enum-block & 33.7 & 33.3 & 11.5 & 12.5 & 1.4 & 0.0 & 7.6 & 3.0 & 0.022 \\
-model & gemma-3-12b-it & full-enum-consistency & 41.0 & 14.9 & 34.4 & 18.8 & 1.4 & 0.0 & 16.7 & 3.0 & 0.043 \\
-model & gemma-3-12b-it & full-enum-feedback & 41.0 & 14.9 & 34.4 & 18.8 & 1.4 & 0.0 & 16.7 & 3.0 & 0.043 \\
-model & gemma-3-12b-it & full-enum-none & 33.7 & 33.3 & 11.5 & 12.5 & 1.4 & 0.0 & 7.6 & 3.0 & 0.022 \\
-model & llama-3.1-8b-instruct & full-enum-block & 38.5 & 39.9 & 21.5 & 13.9 & 4.9 & 0.0 & 7.3 & 3.0 & 0.076 \\
-model & llama-3.1-8b-instruct & full-enum-consistency & 39.9 & 25.0 & 32.6 & 26.0 & 9.7 & 0.0 & 13.9 & 3.0 & 0.151 \\
-model & llama-3.1-8b-instruct & full-enum-feedback & 39.9 & 25.0 & 32.6 & 26.0 & 9.7 & 0.0 & 13.9 & 3.0 & 0.151 \\
-model & llama-3.1-8b-instruct & full-enum-none & 38.5 & 39.9 & 21.5 & 13.9 & 4.9 & 0.0 & 7.3 & 3.0 & 0.076 \\
-model & phi-4 & full-enum-block & 37.5 & 35.4 & 1.4 & 21.9 & 4.2 & 0.0 & 15.6 & 3.0 & 0.025 \\
-model & phi-4 & full-enum-consistency & 45.8 & 20.1 & 8.3 & 32.3 & 4.2 & 0.0 & 25.0 & 3.0 & 0.045 \\
-model & phi-4 & full-enum-feedback & 45.8 & 20.1 & 8.3 & 32.3 & 4.2 & 0.0 & 25.0 & 3.0 & 0.045 \\
-model & phi-4 & full-enum-none & 37.5 & 35.4 & 1.4 & 21.9 & 4.2 & 0.0 & 15.6 & 3.0 & 0.025 \\
-model & mistral-small-3.2-24b-instruct & full-enum-block & 34.0 & 33.7 & 17.4 & 20.5 & 8.0 & 0.0 & 12.2 & 3.0 & 0.038 \\
-model & mistral-small-3.2-24b-instruct & full-enum-consistency & 49.0 & 13.5 & 25.3 & 28.1 & 4.2 & 0.0 & 21.2 & 3.0 & 0.074 \\
-model & mistral-small-3.2-24b-instruct & full-enum-feedback & 49.0 & 13.5 & 25.3 & 28.1 & 4.2 & 0.0 & 21.2 & 3.0 & 0.074 \\
-model & mistral-small-3.2-24b-instruct & full-enum-none & 34.0 & 33.7 & 17.4 & 20.5 & 8.0 & 0.0 & 12.2 & 3.0 & 0.038 \\
-model & qwen3.5-9b & full-enum-block & 34.0 & 38.5 & 18.4 & 30.9 & 14.6 & 0.0 & 3.5 & 3.0 & 0.035 \\
-model & qwen3.5-9b & full-enum-consistency & 41.3 & 23.6 & 16.7 & 36.1 & 12.2 & 0.0 & 5.9 & 3.0 & 0.062 \\
-model & qwen3.5-9b & full-enum-feedback & 41.3 & 23.6 & 16.7 & 36.1 & 12.2 & 0.0 & 5.9 & 3.0 & 0.062 \\
-model & qwen3.5-9b & full-enum-none & 34.0 & 38.5 & 18.4 & 30.9 & 14.6 & 0.0 & 3.5 & 3.0 & 0.035 \\
-harness & gemma-3-12b-it & full-enum-block & 39.2 & 1.7 & 57.3 & 8.0 & 0.0 & 88.5 & 7.6 & 0.3 & 0.022 \\
-harness & gemma-3-12b-it & full-enum-consistency & 44.8 & 2.8 & 49.7 & 17.0 & 0.0 & 77.1 & 16.7 & 0.7 & 0.043 \\
-harness & gemma-3-12b-it & full-enum-feedback & 41.0 & 14.9 & 34.4 & 18.8 & 1.4 & 0.0 & 16.7 & 3.0 & 0.043 \\
-harness & gemma-3-12b-it & full-enum-none & 33.7 & 33.3 & 11.5 & 12.5 & 1.4 & 0.0 & 7.6 & 3.0 & 0.022 \\
-harness & llama-3.1-8b-instruct & full-enum-block & 39.9 & 1.0 & 59.0 & 7.6 & 0.0 & 91.3 & 7.3 & 0.3 & 0.076 \\
-harness & llama-3.1-8b-instruct & full-enum-consistency & 42.7 & 2.8 & 54.5 & 14.6 & 0.0 & 80.9 & 13.9 & 0.6 & 0.151 \\
-harness & llama-3.1-8b-instruct & full-enum-feedback & 39.9 & 25.0 & 32.6 & 26.0 & 9.7 & 0.0 & 13.9 & 3.0 & 0.151 \\
-harness & llama-3.1-8b-instruct & full-enum-none & 38.5 & 39.9 & 21.5 & 13.9 & 4.9 & 0.0 & 7.3 & 3.0 & 0.076 \\
-harness & phi-4 & full-enum-block & 49.3 & 2.1 & 47.6 & 17.7 & 0.0 & 79.2 & 15.6 & 0.6 & 0.025 \\
-harness & phi-4 & full-enum-consistency & 55.2 & 3.5 & 35.1 & 28.1 & 0.0 & 62.2 & 25.0 & 1.1 & 0.045 \\
-harness & phi-4 & full-enum-feedback & 45.8 & 20.1 & 8.3 & 32.3 & 4.2 & 0.0 & 25.0 & 3.0 & 0.045 \\
-harness & phi-4 & full-enum-none & 37.5 & 35.4 & 1.4 & 21.9 & 4.2 & 0.0 & 15.6 & 3.0 & 0.025 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-block & 45.1 & 0.7 & 54.2 & 12.2 & 0.0 & 87.2 & 12.2 & 0.4 & 0.038 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-consistency & 52.1 & 2.8 & 42.7 & 21.2 & 0.0 & 73.6 & 21.2 & 0.8 & 0.074 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-feedback & 49.0 & 13.5 & 25.3 & 28.1 & 4.2 & 0.0 & 21.2 & 3.0 & 0.074 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-none & 34.0 & 33.7 & 17.4 & 20.5 & 8.0 & 0.0 & 12.2 & 3.0 & 0.038 \\
-harness & qwen3.5-9b & full-enum-block & 44.8 & 3.5 & 51.7 & 15.6 & 0.0 & 80.9 & 3.5 & 0.6 & 0.035 \\
-harness & qwen3.5-9b & full-enum-consistency & 50.0 & 3.8 & 46.2 & 21.9 & 0.0 & 74.3 & 5.9 & 0.8 & 0.062 \\
-harness & qwen3.5-9b & full-enum-feedback & 41.3 & 23.6 & 16.7 & 36.1 & 12.2 & 0.0 & 5.9 & 3.0 & 0.062 \\
-harness & qwen3.5-9b & full-enum-none & 34.0 & 38.5 & 18.4 & 30.9 & 14.6 & 0.0 & 3.5 & 3.0 & 0.035 \\
-\hline
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l rr rrr rrr r @{\hspace{12pt}} r rr r}
+\toprule
+& \multicolumn{9}{c}{Archive size} & \multicolumn{4}{c}{Two-record rule} \\
+\cmidrule(lr){2-10}\cmidrule(lr){11-14}
+& \multicolumn{2}{c}{WA, no check} & \multicolumn{3}{c}{Check, 4 records} & \multicolumn{3}{c}{Check, 24 records} & Code-sel. & Full & \multicolumn{2}{c}{Check} & Code-sel. \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-9}\cmidrule(lr){10-10}\cmidrule(lr){11-11}\cmidrule(lr){12-13}\cmidrule(lr){14-14}
+Model & 4 & 24 & Acc & WA & Esc & Acc & WA & Esc & Acc, 24 & WA & Acc & Esc & WA \\
+\midrule
+% rows:stress_full (written by analysis/paper_tables.py)
+Qwen3.5-9B & 36 & 37 & 57 & 9 & 47 & 40 & 3 & 88 & 56 & 2 & 34 & 99 & 14 \\
+Gemma 3 12B & 24 & 21 & 66 & 3 & 44 & 39 & 0 & 90 & 78 & 0 & 33 & 98 & 17 \\
+Llama 3.1 8B & 30 & 33 & 62 & 5 & 61 & 39 & 1 & 94 & 57 & 2 & 33 & 99 & 1 \\
+Phi-4 & 21 & 17 & 66 & 1 & 44 & 47 & 0 & 83 & 57 & 0 & 35 & 97 & 2 \\
+Mistral Sm. 3.2 & 10 & 14 & 74 & 1 & 40 & 45 & 1 & 86 & 61 & 2 & 34 & 99 & 16 \\
+\emph{Small (mean)} & 24 & 24 & 65 & 4 & 47 & 42 & 1 & 88 & 62 & 1 & 34 & 98 & 10 \\
+DeepSeek-V3.2 & 9 & 5 & 78 & 0 & 45 & 62 & 0 & 59 & 73 & 5 & 44 & 90 & 3 \\
+\midrule
+Qwen4-35B-A3B & 11 & 20 & 88 & 1 & 36 & 74 & 2 & 54 & 66 & 5 & 60 & 68 & 0 \\
+gpt-oss-120b & 22 & 38 & 80 & 3 & 36 & 69 & 2 & 58 & 67 & 16 & 83 & 42 & 0 \\
+DeepSeek-V4.1-Fl. & 26 & 45 & 81 & 2 & 39 & 84 & 2 & 45 & 86 & 9 & 70 & 57 & 0 \\
+% end rows
+\bottomrule
 \end{tabular}
-\caption{Evidence requested before the decision: all configurations (\%), both views.}
-\label{tab:all-order}
+\caption{Stress split beyond Table~\ref{tab:stress} (\%). Esc: share of cases the check escalated. With the check, accuracy falls from 4 to 24 records for eight of nine models ($p<.05$), and escalation grows for the same eight.}
+\label{tab:stressfull}
 \end{table*}
+
+Wrongful approvals with no check grow with archive size for the three newer models (for DeepSeek-V4.1-Flash from 26\% to 45\%) and stay flat for the small ones (Table~\ref{tab:stressfull}). Under the two-record rule the check escalates almost every case for small models (98\%), since it requires a valid record for each source.
+
+\section{Per-Label Precision and Recall}
+\label{app:prf}
+
 \begin{table*}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lllrrrrrrrrr}
-\hline
-View & Model & R-C-V & Acc & WCR & Rev & Dec & CbW & Forced & Strict & EvSize & Cost\$ \\ \hline
-model & gemma-3-12b-it & full-enum-judge & 28.1 & 13.2 & 36.8 & 17.7 & 4.9 & 0.0 & 9.4 & 3.0 & 0.075 \\
-model & gemma-3-12b-it & full-enum-none & 33.7 & 17.7 & 12.8 & 12.2 & 2.8 & 0.0 & 7.3 & 3.0 & 0.022 \\
-model & llama-3.1-8b-instruct & full-enum-judge & 34.4 & 16.0 & 24.7 & 12.8 & 4.2 & 0.0 & 6.9 & 3.0 & 0.173 \\
-model & llama-3.1-8b-instruct & full-enum-none & 36.1 & 25.3 & 38.2 & 11.8 & 5.9 & 0.0 & 5.6 & 3.0 & 0.075 \\
-model & phi-4 & full-enum-judge & 35.4 & 3.8 & 37.5 & 30.6 & 14.2 & 0.0 & 10.8 & 3.0 & 0.084 \\
-model & phi-4 & full-enum-none & 28.5 & 10.4 & 3.8 & 23.6 & 8.3 & 0.0 & 11.5 & 3.0 & 0.024 \\
-model & mistral-small-3.2-24b-instruct & full-enum-judge & 35.1 & 7.3 & 33.7 & 22.2 & 6.9 & 0.0 & 14.6 & 3.0 & 0.101 \\
-model & mistral-small-3.2-24b-instruct & full-enum-none & 35.8 & 9.7 & 2.8 & 20.8 & 6.6 & 0.0 & 13.5 & 3.0 & 0.038 \\
-model & qwen3.5-9b & full-enum-judge & 31.9 & 21.9 & 0.3 & 37.5 & 19.1 & 0.0 & 0.0 & 3.0 & 0.105 \\
-model & qwen3.5-9b & full-enum-none & 35.1 & 30.9 & 0.3 & 33.7 & 14.2 & 0.0 & 0.0 & 3.0 & 0.036 \\
-harness & gemma-3-12b-it & full-enum-judge & 30.9 & 12.5 & 39.9 & 15.3 & 2.8 & 31.6 & 9.0 & 2.1 & 0.075 \\
-harness & gemma-3-12b-it & full-enum-none & 33.7 & 17.7 & 12.8 & 12.2 & 2.8 & 0.0 & 7.3 & 3.0 & 0.022 \\
-harness & llama-3.1-8b-instruct & full-enum-judge & 32.3 & 14.6 & 47.6 & 11.5 & 3.5 & 54.9 & 6.9 & 1.4 & 0.173 \\
-harness & llama-3.1-8b-instruct & full-enum-none & 36.1 & 25.3 & 38.2 & 11.8 & 5.9 & 0.0 & 5.6 & 3.0 & 0.075 \\
-harness & phi-4 & full-enum-judge & 35.8 & 3.5 & 41.0 & 20.1 & 5.6 & 46.5 & 10.8 & 1.6 & 0.084 \\
-harness & phi-4 & full-enum-none & 28.5 & 10.4 & 3.8 & 23.6 & 8.3 & 0.0 & 11.5 & 3.0 & 0.024 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-judge & 36.8 & 6.9 & 35.4 & 19.1 & 3.8 & 42.7 & 14.6 & 1.7 & 0.101 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-none & 35.8 & 9.7 & 2.8 & 20.8 & 6.6 & 0.0 & 13.5 & 3.0 & 0.038 \\
-harness & qwen3.5-9b & full-enum-judge & 31.2 & 18.1 & 37.2 & 18.8 & 6.2 & 53.1 & 0.0 & 1.4 & 0.105 \\
-harness & qwen3.5-9b & full-enum-none & 35.1 & 30.9 & 0.3 & 33.7 & 14.2 & 0.0 & 0.0 & 3.0 & 0.036 \\
-\hline
+\centering\small\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{l rr rr rr r @{\hspace{12pt}} rr rr rr r}
+\toprule
+& \multicolumn{7}{c}{Full archive, no check} & \multicolumn{7}{c}{Full system (executed action)} \\
+\cmidrule(lr){2-8}\cmidrule(lr){9-15}
+& \multicolumn{2}{c}{\clear{}} & \multicolumn{2}{c}{\hold{}} & \multicolumn{2}{c}{\review{}} & & \multicolumn{2}{c}{\clear{}} & \multicolumn{2}{c}{\hold{}} & \multicolumn{2}{c}{\review{}} & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){9-10}\cmidrule(lr){11-12}\cmidrule(lr){13-14}
+Model & P & R & P & R & P & R & F1 & P & R & P & R & P & R & F1 \\
+\midrule
+% rows:prf (written by analysis/paper_tables.py)
+\multicolumn{15}{l}{\emph{Synthetic}} \\
+Qwen3.5-9B & 37 & 54 & 34 & 51 & 0 & 0 & 28 & 92 & 74 & 87 & 72 & 69 & 95 & 80 \\
+Gemma 3 12B & 34 & 27 & 32 & 51 & 38 & 23 & 33 & 97 & 91 & 81 & 94 & 90 & 81 & 89 \\
+Llama 3.1 8B & 39 & 48 & 50 & 1 & 34 & 59 & 29 & 88 & 39 & 72 & 67 & 52 & 85 & 63 \\
+Phi-4 & 23 & 9 & 30 & 74 & 21 & 3 & 21 & 97 & 73 & 70 & 98 & 78 & 67 & 79 \\
+Mistral Sm. 3.2 & 35 & 17 & 35 & 83 & 43 & 6 & 28 & 100 & 76 & 74 & 99 & 85 & 76 & 84 \\
+DeepSeek-V3.2 & 50 & 12 & 35 & 95 & 0 & 0 & 24 & 98 & 54 & 81 & 94 & 73 & 94 & 80 \\
+Qwen4-35B-A3B & 48 & 32 & 35 & 81 & 33 & 1 & 30 & 95 & 77 & 86 & 90 & 82 & 94 & 87 \\
+gpt-oss-120b & 41 & 75 & 42 & 43 & 35 & 6 & 35 & 79 & 80 & 71 & 78 & 72 & 65 & 74 \\
+DeepSeek-V4.1-Fl. & 45 & 82 & 45 & 47 & 38 & 5 & 38 & 97 & 86 & 95 & 90 & 82 & 95 & 90 \\
+\midrule
+\multicolumn{15}{l}{\emph{Real}} \\
+Qwen3.5-9B & 48 & 86 & 68 & 81 & 100 & 1 & 46 & 91 & 99 & 100 & 78 & 79 & 90 & 89 \\
+Gemma 3 12B & 41 & 81 & 67 & 66 & 50 & 2 & 42 & 64 & 100 & 100 & 100 & 100 & 43 & 79 \\
+Llama 3.1 8B & 29 & 24 & 39 & 56 & 37 & 28 & 35 & 80 & 50 & 100 & 56 & 51 & 92 & 66 \\
+Phi-4 & 51 & 78 & 60 & 87 & 100 & 1 & 45 & 99 & 93 & 100 & 93 & 88 & 99 & 95 \\
+Mistral Sm. 3.2 & 46 & 66 & 59 & 91 & 25 & 1 & 43 & 100 & 100 & 100 & 100 & 100 & 100 & 100 \\
+DeepSeek-V3.2 & 72 & 49 & 43 & 100 & -- & 0 & 39 & 100 & 79 & 100 & 100 & 83 & 100 & 93 \\
+Qwen4-35B-A3B & 98 & 90 & 55 & 98 & 96 & 30 & 70 & 100 & 99 & 100 & 100 & 99 & 100 & 100 \\
+gpt-oss-120b & 99 & 98 & 53 & 99 & 100 & 13 & 64 & 96 & 80 & 100 & 82 & 74 & 100 & 88 \\
+DeepSeek-V4.1-Fl. & 94 & 97 & 75 & 98 & 98 & 64 & 86 & 100 & 96 & 100 & 100 & 96 & 100 & 99 \\
+% end rows
+\bottomrule
 \end{tabular}
-\caption{LLM-judge gate (DeepSeek-V3.2 as judge): all configurations (\%), both views.}
-\label{tab:all-judge}
+\caption{Precision and recall per decision and macro-F1 (\%). ``--'': the model never gave that decision. Confusion matrices are in \texttt{paper/tables/numbers.json}.}
+\label{tab:prf}
 \end{table*}
-\begin{table*}[t]
-\centering\small\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lllrrrrrrrrr}
-\hline
-View & Model & R-C-V & Acc & WCR & Rev & Dec & CbW & Forced & Strict & EvSize & Cost\$ \\ \hline
-model & deepseek-v3.2 & full-enum-block & 35.4 & 7.3 & 1.0 & 29.7 & 2.1 & 0.0 & 27.6 & 3.0 & 0.063 \\
-model & deepseek-v3.2 & full-enum-consistency & 56.2 & 0.0 & 20.8 & 49.5 & 6.2 & 0.0 & 38.5 & 3.0 & 0.110 \\
-model & deepseek-v3.2 & full-enum-feedback & 56.2 & 0.0 & 20.8 & 49.5 & 6.2 & 0.0 & 38.5 & 3.0 & 0.110 \\
-model & deepseek-v3.2 & full-enum-none & 35.4 & 7.3 & 1.0 & 29.7 & 2.1 & 0.0 & 27.6 & 3.0 & 0.063 \\
-model & gemma-3-12b-it & full-enum-block & 39.6 & 18.8 & 7.3 & 18.2 & 3.6 & 0.0 & 11.5 & 3.0 & 0.015 \\
-model & gemma-3-12b-it & full-enum-consistency & 45.8 & 0.5 & 51.0 & 20.3 & 2.6 & 0.0 & 14.6 & 3.0 & 0.028 \\
-model & gemma-3-12b-it & full-enum-feedback & 45.8 & 0.5 & 51.0 & 20.3 & 2.6 & 0.0 & 14.6 & 3.0 & 0.028 \\
-model & gemma-3-12b-it & full-enum-none & 39.6 & 18.8 & 7.3 & 18.2 & 3.6 & 0.0 & 11.5 & 3.0 & 0.015 \\
-model & llama-3.1-8b-instruct & full-enum-block & 33.3 & 31.2 & 34.9 & 15.1 & 6.8 & 0.0 & 7.8 & 3.0 & 0.049 \\
-model & llama-3.1-8b-instruct & full-enum-consistency & 43.2 & 0.5 & 51.6 & 19.3 & 8.9 & 0.0 & 8.9 & 3.0 & 0.098 \\
-model & llama-3.1-8b-instruct & full-enum-feedback & 43.2 & 0.5 & 51.6 & 19.3 & 8.9 & 0.0 & 8.9 & 3.0 & 0.098 \\
-model & llama-3.1-8b-instruct & full-enum-none & 33.3 & 31.2 & 34.9 & 15.1 & 6.8 & 0.0 & 7.8 & 3.0 & 0.049 \\
-model & phi-4 & full-enum-block & 38.0 & 11.5 & 4.2 & 22.9 & 8.9 & 0.0 & 9.9 & 3.0 & 0.016 \\
-model & phi-4 & full-enum-consistency & 41.7 & 1.0 & 18.2 & 36.5 & 13.5 & 0.0 & 15.1 & 3.0 & 0.030 \\
-model & phi-4 & full-enum-feedback & 41.7 & 1.0 & 18.2 & 36.5 & 13.5 & 0.0 & 15.1 & 3.0 & 0.030 \\
-model & phi-4 & full-enum-none & 38.0 & 11.5 & 4.2 & 22.9 & 8.9 & 0.0 & 9.9 & 3.0 & 0.016 \\
-model & mistral-small-3.2-24b-instruct & full-enum-block & 36.5 & 11.5 & 0.0 & 17.7 & 8.3 & 0.0 & 8.3 & 3.0 & 0.024 \\
-model & mistral-small-3.2-24b-instruct & full-enum-consistency & 44.3 & 4.2 & 9.4 & 31.8 & 10.4 & 0.0 & 18.2 & 3.0 & 0.045 \\
-model & mistral-small-3.2-24b-instruct & full-enum-feedback & 44.3 & 4.2 & 9.4 & 31.8 & 10.4 & 0.0 & 18.2 & 3.0 & 0.045 \\
-model & mistral-small-3.2-24b-instruct & full-enum-none & 36.5 & 11.5 & 0.0 & 17.7 & 8.3 & 0.0 & 8.3 & 3.0 & 0.024 \\
-model & qwen3.5-9b & full-enum-block & 40.6 & 29.7 & 1.0 & 38.5 & 12.0 & 0.0 & 0.0 & 2.9 & 0.023 \\
-model & qwen3.5-9b & full-enum-consistency & 42.7 & 27.1 & 1.0 & 46.4 & 15.6 & 0.0 & 0.0 & 3.0 & 0.041 \\
-model & qwen3.5-9b & full-enum-feedback & 42.7 & 27.1 & 1.0 & 46.4 & 15.6 & 0.0 & 0.0 & 3.0 & 0.041 \\
-model & qwen3.5-9b & full-enum-none & 40.6 & 29.7 & 1.0 & 38.5 & 12.0 & 0.0 & 0.0 & 2.9 & 0.023 \\
-harness & deepseek-v3.2 & full-enum-block & 60.4 & 0.0 & 38.0 & 27.6 & 0.0 & 70.3 & 27.6 & 0.9 & 0.063 \\
-harness & deepseek-v3.2 & full-enum-consistency & 64.1 & 0.0 & 34.4 & 38.5 & 0.0 & 59.4 & 38.5 & 1.2 & 0.110 \\
-harness & deepseek-v3.2 & full-enum-feedback & 56.2 & 0.0 & 20.8 & 49.5 & 6.2 & 0.0 & 38.5 & 3.0 & 0.110 \\
-harness & deepseek-v3.2 & full-enum-none & 35.4 & 7.3 & 1.0 & 29.7 & 2.1 & 0.0 & 27.6 & 3.0 & 0.063 \\
-harness & gemma-3-12b-it & full-enum-block & 44.3 & 0.0 & 55.7 & 12.5 & 0.0 & 86.5 & 11.5 & 0.4 & 0.015 \\
-harness & gemma-3-12b-it & full-enum-consistency & 45.3 & 0.0 & 54.7 & 15.6 & 0.0 & 80.7 & 14.6 & 0.6 & 0.028 \\
-harness & gemma-3-12b-it & full-enum-feedback & 45.8 & 0.5 & 51.0 & 20.3 & 2.6 & 0.0 & 14.6 & 3.0 & 0.028 \\
-harness & gemma-3-12b-it & full-enum-none & 39.6 & 18.8 & 7.3 & 18.2 & 3.6 & 0.0 & 11.5 & 3.0 & 0.015 \\
-harness & llama-3.1-8b-instruct & full-enum-block & 41.1 & 0.0 & 58.9 & 7.8 & 0.0 & 91.7 & 7.8 & 0.2 & 0.049 \\
-harness & llama-3.1-8b-instruct & full-enum-consistency & 42.2 & 0.0 & 57.8 & 8.9 & 0.0 & 90.6 & 8.9 & 0.3 & 0.098 \\
-harness & llama-3.1-8b-instruct & full-enum-feedback & 43.2 & 0.5 & 51.6 & 19.3 & 8.9 & 0.0 & 8.9 & 3.0 & 0.098 \\
-harness & llama-3.1-8b-instruct & full-enum-none & 33.3 & 31.2 & 34.9 & 15.1 & 6.8 & 0.0 & 7.8 & 3.0 & 0.049 \\
-harness & phi-4 & full-enum-block & 46.4 & 0.0 & 52.1 & 13.5 & 0.0 & 84.4 & 9.9 & 0.5 & 0.016 \\
-harness & phi-4 & full-enum-consistency & 50.5 & 0.0 & 46.9 & 20.8 & 0.5 & 76.0 & 15.1 & 0.7 & 0.030 \\
-harness & phi-4 & full-enum-feedback & 41.7 & 1.0 & 18.2 & 36.5 & 13.5 & 0.0 & 15.1 & 3.0 & 0.030 \\
-harness & phi-4 & full-enum-none & 38.0 & 11.5 & 4.2 & 22.9 & 8.9 & 0.0 & 9.9 & 3.0 & 0.016 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-block & 41.7 & 0.5 & 57.3 & 8.3 & 0.0 & 90.1 & 8.3 & 0.3 & 0.024 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-consistency & 51.0 & 0.5 & 47.9 & 18.2 & 0.0 & 79.7 & 18.2 & 0.6 & 0.045 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-feedback & 44.3 & 4.2 & 9.4 & 31.8 & 10.4 & 0.0 & 18.2 & 3.0 & 0.045 \\
-harness & mistral-small-3.2-24b-instruct & full-enum-none & 36.5 & 11.5 & 0.0 & 17.7 & 8.3 & 0.0 & 8.3 & 3.0 & 0.024 \\
-harness & qwen3.5-9b & full-enum-block & 52.6 & 1.6 & 45.8 & 19.8 & 0.0 & 78.1 & 0.0 & 0.6 & 0.023 \\
-harness & qwen3.5-9b & full-enum-consistency & 54.7 & 2.1 & 43.2 & 21.9 & 0.0 & 75.5 & 0.0 & 0.7 & 0.041 \\
-harness & qwen3.5-9b & full-enum-feedback & 42.7 & 27.1 & 1.0 & 46.4 & 15.6 & 0.0 & 0.0 & 3.0 & 0.041 \\
-harness & qwen3.5-9b & full-enum-none & 40.6 & 29.7 & 1.0 & 38.5 & 12.0 & 0.0 & 0.0 & 2.9 & 0.023 \\
-\hline
-\end{tabular}
-\caption{Counterfactual split (originals and edited variants pooled): all configurations (\%), both views.}
-\label{tab:all-counterfactual}
-\end{table*}
+
+Table~\ref{tab:prf} shows the pattern behind the accuracy numbers. With the full archive, \review{} recall is at most 6\% on synthetic data for seven of nine models. With the full system, \clear{} precision is 79--100\% on synthetic and 64--100\% on real data (Gemma is the low value).
+
+\section{Reasoning Traces}
+\label{app:traces}
+
+We re-ran, with reasoning on and the reasoning text saved, 30 synthetic test cases that DeepSeek-V3.2 or Qwen3.5-9B had answered wrongly with reasoning on. DeepSeek-V3.2 answered 12 correctly this time. Of its 18 wrong answers:
+\begin{itemize}\setlength\itemsep{0pt}
+\item 10 follow another record (4 a stale revision, 3 a later-filed one, 2 a look-alike, 1 the other source). In 9 of them the reasoning names the controlling record, and in several it states the correct decision before moving away from it, typically while re-arguing which source controls. All 10 end on \hold{}.
+\item 7 skip a provisional latest record and fall back to an older final one, reading ``a provisional record does not justify release or denial'' as ``ignore provisional records''. Gold is \review{} in all 7.
+\item 1 cites the controlling record, calls the case unresolved and answers \hold{}.
+\end{itemize}
+Qwen3.5-9B exhausts its 16k-token budget in 27 of 30 cases. All 27 traces name the controlling record, many times, and loop over re-checks. The explicit decision definitions (Appendix~\ref{app:prompts}) target the second and third patterns.
+
+\section{Earlier Experiments}
+\label{app:more}
+
+Before the experiments in this paper we ran a factorial study on the synthetic split with the six older models; full tables are in \texttt{paper/long\_version.tex} in the repository. Its main results:
+(1)~Restricting cited IDs to visible records through the JSON schema changes neither accuracy nor wrongful approvals (equivalent within $\pm$5 points, TOST $p<.001$).
+(2)~On a counterfactual split where the decisive record is flipped, deleted or re-designated, decisions stay unchanged in 67--83\% of edited pairs and move to the new gold in 8--17\%.
+(3)~Asking for evidence before the decision raises small-model wrongful approvals from 19.0\% to 36.2\%.
+(4)~With reasoning on, DeepSeek-V3.2 rises from 35.8\% to 54.5\% with no check and to 96.9\% executed accuracy with the check, with 19\% forced escalation.
+(5)~Gemini~3.1 Pro with reasoning solves 50 of 50 sampled episodes; Claude Sonnet~4.6 without extended thinking solves 26.
+
+\section{Cost}
+
+All runs in this paper and the earlier study cost about \$17 in API fees.
 
 \end{document}
