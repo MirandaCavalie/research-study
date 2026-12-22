@@ -17,7 +17,7 @@ What I changed for each point from the call. Draft: `paper/main.tex` (4 pages + 
 | Per-label precision / recall, confusion matrices | Appendix table; matrices in `paper/tables/numbers.json`. |
 | Inspect reasoning traces | 30 traces read by hand; categories in the appendix. |
 | Document the data generation | Appendix A and `benchmark/DATASHEET.md`. |
-| 4 pages, applied evaluation | Done; page count still to confirm by compiling. |
+| 4 pages, applied evaluation | Done; the main text ends on page 4. |
 
 Main result (5 small models, synthetic / real): full archive 34% / 50% accuracy with 19% / 28% wrongful approvals; code-selected records + decision definitions + check 79% / 86% with 1% / 5%.
 

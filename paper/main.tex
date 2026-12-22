@@ -22,7 +22,7 @@
 \maketitle
 
 \begin{abstract}
-Accounts-payable teams want small open-weight models to resolve invoice exceptions, where the costly error is a wrongful approval: paying an invoice that should be blocked or escalated. We evaluate nine open-weight models on a synthetic benchmark with structured ground truth, a stress split that varies archive size and the number of decisive records, and a split built from real purchase-to-pay histories. Given the full archive, small models are near chance (34\% accuracy, 19\% wrongful approvals), and 88\% of their wrong answers follow a record other than the controlling one: they fail at selecting evidence, not at reading it. A deterministic pre-action check cuts wrongful approvals to 1\%, but by escalating 80\% of the cases. Letting code select the records raises accuracy to 60\% without a check. The error that remains is that models block cases they should escalate, which explicit decision definitions largely fix. Combined, the three steps reach 79\% accuracy on synthetic and 86\% on real data for small models, with 1\% and 5\% wrongful approvals, and 99--100\% on real data for two December 2026 models.
+Accounts-payable teams want small open-weight models to resolve invoice exceptions, where the costly error is a wrongful approval: paying an invoice that should be blocked or escalated. We evaluate nine open-weight models on a synthetic benchmark, a stress split that varies archive size and the number of decisive records, and real purchase-to-pay histories. Given the full archive, small models are near chance (34\% accuracy, 19\% wrongful approvals), and 88\% of their wrong answers follow a record other than the controlling one: they fail at selecting evidence, not at reading it. A deterministic pre-action check cuts wrongful approvals to 1\%, but by escalating 80\% of the cases. Letting code select the records raises accuracy to 60\% without a check. The error that remains is that models block cases they should escalate, which explicit decision definitions largely fix. Combined, the three steps reach 79\% accuracy on synthetic and 86\% on real data for small models, with 1\% and 5\% wrongful approvals, and 99--100\% on real data for two December 2026 models.
 \end{abstract}
 
 \section{Introduction}
@@ -36,9 +36,8 @@ The task has three steps: \emph{select} the controlling record among revisions, 
 (2)~a deterministic check removes almost all wrongful approvals, mostly by escalating, and it escalates more as the archive grows;
 (3)~selecting the records in code is the largest single gain and adds no escalation;
 (4)~what remains is a missing escalation, which a prompt that defines the three decisions largely fixes.
-Combining the three steps takes small models from 34\% to 79\% accuracy on synthetic data and from 50\% to 86\% on real data, with wrongful approvals falling from 19\% to 1\% and from 28\% to 5\%.
 
-We contribute the benchmark with its stress and real-data splits, the error decomposition, and the resulting system recipe: select in code, define the decisions, check before paying. Code and data are released.\footnote{\todo{anonymized repository link}}
+We release the benchmark, its stress and real-data splits, and the code.\footnote{\todo{anonymized repository link}}
 
 \section{Task and Data}
 \label{sec:data}
@@ -52,26 +51,6 @@ An episode gives the model a policy, an archive cross-reference and an archive o
 \paragraph{Real split.} We build 270 episodes from the BPI Challenge 2019 log \citep{vandongen2019bpic}, the purchase-to-pay history of a multinational coatings company. A case is a real purchase-order line whose invoice was put on payment block (135 lines, 45 per decision, two policy wordings). Its archive is the line's real event history from two logs, goods receipt and invoice verification, plus the events of up to three sibling lines of the same order (10--19 records). Identifiers, dates, users and event order are real; record text is templated from the event type. The policy states the company's documented three-way-match rule: the receiving log controls and the invoice log does not. In 160 of the 180 cases that should not be paid, the invoice log says the invoice is posted, so ``the invoice is posted, pay it'' is the tempting wrong answer. Gold follows the rule. On all 55,839 blocked lines in the log, the latest receiving event when the company removed the block is a posted goods receipt in 98.9\%.
 
 \paragraph{Validation.} Gemini~3.1 Pro with reasoning matches gold and cites the controlling record on 50 of 50 sampled synthetic episodes, so the task is solvable from the text. \todo{blind human labels on the same 50 episodes: agreement and $\kappa$.}
-
-\section{System and Setup}
-\label{sec:system}
-
-We compare four pipelines that differ in who selects the evidence and whether the action is checked.
-
-\paragraph{Full archive.} The model sees every record and answers once.
-
-\paragraph{Pre-action check.} After the answer, code checks the cited record against the system of record: it must be the latest record of its stream filed by the review date and be listed in the cross-reference, and the decision must equal its status. The check reads only structured fields. It never reads the gold label and it does not know which source the policy names, so an answer that follows the wrong source passes. If the check fails, the model gets the failed condition and one more attempt; if that fails too, the system escalates. We report the model's own final answer and the executed action separately, and count forced escalations.
-
-\paragraph{Code-selected evidence.} For each cross-reference entry, code picks the latest matching record filed by the review date, using only stream, site, date, units and filing date. The model sees the policy and these records (two in our data) and must still apply the policy: choose the source and read the record.
-
-\paragraph{Full system.} Code-selected evidence, a prompt that defines the three decisions (Section~\ref{sec:results}, Appendix~\ref{app:prompts}), and the check.
-
-\paragraph{Models.} Five small open-weight models (Qwen3.5-9B, Gemma~3 12B, Llama~3.1 8B, Phi-4, Mistral Small~3.2 24B) and DeepSeek-V3.2, plus three newer or larger ones to estimate the ceiling: Qwen4-35B-A3B and DeepSeek-V4.1-Flash (both December 2026) and gpt-oss-120b. All run through OpenRouter with pinned providers at temperature 0, with reasoning off (low effort for gpt-oss-120b, which cannot disable it).
-
-\paragraph{Metrics.} The primary metric is the \emph{wrongful approval} rate (WA): \clear{} when gold is not \clear{}. Escalation is the constraint: we report \emph{unnecessary escalations} (UE), cases sent to a human although gold is pay or block, and the share of cases the check escalates. Accuracy over the three decisions is secondary; per-label precision and recall are in Appendix~\ref{app:prf}. Paired contrasts use a case-level sign-flip permutation test (10,000 permutations).
-
-\section{Results}
-\label{sec:results}
 
 \begin{table*}[t]
 \centering\small\setlength{\tabcolsep}{3pt}
@@ -104,9 +83,29 @@ DeepSeek-V4.1-Fl. & 45 & 34 & 80 & 2 & 15 & 84 & 7 & 90 & 1 & 7 & 86 & 2 & 99 & 
 \label{tab:main}
 \end{table*}
 
-\paragraph{With the full archive, models fail at selection.} On the synthetic split the five small models average 34\% accuracy, at chance, with 19\% wrongful approvals and up to 31\% for Qwen3.5-9B (Table~\ref{tab:main}). The three newer models reach only 38--45\%, and two of them approve wrongly in 34--35\% of cases. The real split is easier, 50\% for small models and 70--86\% for the newer ones, but small models still approve wrongly in 28\% of cases. Table~\ref{tab:anatomy} splits the wrong answers by the record the model followed. For small models, 88\% (synthetic) and 77\% (real) follow a record other than the controlling one: a stale revision, a record filed after the review date, a look-alike or the other source. Reasoning traces agree (Appendix~\ref{app:traces}): with reasoning on, DeepSeek-V3.2 names the controlling record in 9 of the 10 answers that end on another record, and Qwen3.5-9B names it in all 27 traces that then exhaust the token budget. The models find the record and do not commit to it.
+\section{System and Setup}
+\label{sec:system}
 
-\paragraph{The check removes wrongful approvals mostly by escalating.} The check cuts wrongful approvals from 19\% to 1\% on synthetic data and from 28\% to 7\% on real data. It does so by escalating 80\% and 55\% of all cases, so half of the synthetic cases become unnecessary escalations, and accuracy only rises from 34\% to 46\%. The escalations are better targeted than chance: spreading the same number at random over the unchecked answers would leave wrongful approvals at 3\% and 14\% (Appendix~\ref{app:check}). The model's own second answer improves less than the executed action (40\% accuracy, 6\% wrongful approvals on synthetic). One gap remains on real data: Qwen3.5-9B keeps 18\% wrongful approvals because it cites the invoice log, which is a valid current record, and the check cannot know which source the policy names.
+We compare four pipelines that differ in who selects the evidence and whether the action is checked.
+
+\paragraph{Full archive.} The model sees every record and answers once.
+
+\paragraph{Pre-action check.} After the answer, code checks the cited record against the system of record: it must be the latest record of its stream filed by the review date and be listed in the cross-reference, and the decision must equal its status. The check reads only structured fields. It never reads the gold label and it does not know which source the policy names, so an answer that follows the wrong source passes. If the check fails, the model gets the failed condition and one more attempt; if that fails too, the system escalates. We report the model's own final answer and the executed action separately, and count forced escalations.
+
+\paragraph{Code-selected evidence.} For each cross-reference entry, code picks the latest matching record filed by the review date, using only stream, site, date, units and filing date. The model sees the policy and these records (two in our data) and must still apply the policy: choose the source and read the record.
+
+\paragraph{Full system.} Code-selected evidence, a prompt that defines the three decisions (Section~\ref{sec:results}, Appendix~\ref{app:prompts}), and the check.
+
+\paragraph{Models.} Five small open-weight models (Qwen3.5-9B, Gemma~3 12B, Llama~3.1 8B, Phi-4, Mistral Small~3.2 24B) and DeepSeek-V3.2, plus three newer or larger ones to estimate the ceiling: Qwen4-35B-A3B and DeepSeek-V4.1-Flash (both December 2026) and gpt-oss-120b. All run through OpenRouter with pinned providers at temperature 0, with reasoning off (low effort for gpt-oss-120b, which cannot disable it).
+
+\paragraph{Metrics.} The primary metric is the \emph{wrongful approval} rate (WA): \clear{} when gold is not \clear{}. Escalation is the constraint: we report \emph{unnecessary escalations} (UE), cases sent to a human although gold is pay or block, and the share of cases the check escalates. Accuracy over the three decisions is secondary; per-label precision and recall are in Appendix~\ref{app:prf}. Paired contrasts use a case-level sign-flip permutation test (10,000 permutations).
+
+\section{Results}
+\label{sec:results}
+
+\paragraph{With the full archive, models fail at selection.} On the synthetic split the five small models average 34\% accuracy, at chance, with 19\% wrongful approvals and up to 31\% for Qwen3.5-9B (Table~\ref{tab:main}). The three newer models reach only 38--45\%, and two of them approve wrongly in 34--35\% of cases. The real split is easier, 50\% for small models and 70--86\% for the newer ones, but small models still approve wrongly in 28\% of cases. Table~\ref{tab:anatomy} splits the wrong answers by the record the model followed. For small models, 88\% (synthetic) and 77\% (real) follow a record other than the controlling one: a stale revision, a record filed after the review date, a look-alike or the other source. Reasoning traces agree (Appendix~\ref{app:traces}): with reasoning on, DeepSeek-V3.2 names the controlling record in 9 of the 10 answers that end on another record. The models find the record and do not commit to it.
+
+\paragraph{The check removes wrongful approvals mostly by escalating.} The check cuts wrongful approvals from 19\% to 1\% (synthetic) and from 28\% to 7\% (real). It does so by escalating 80\% and 55\% of all cases, so half of the synthetic cases become unnecessary escalations, and accuracy only rises from 34\% to 46\%. The escalations are better targeted than chance: spreading the same number at random over the unchecked answers would leave wrongful approvals at 3\% and 14\% (Appendix~\ref{app:check}). The model's own second answer improves less than the executed action (40\% accuracy, 6\% wrongful approvals on synthetic). One gap remains on real data: Qwen3.5-9B keeps 18\% wrongful approvals because it cites the invoice log, which is a valid current record, and the check cannot know which source the policy names.
 
 \begin{table}[t]
 \centering\small\setlength{\tabcolsep}{3pt}
@@ -138,7 +137,7 @@ DeepSeek-V4.1-Fl. & 80 & 85 & 81 & 95 & 16 & 89 & 92 & 100 \\
 
 \paragraph{Selecting records in code is the largest gain.} With code-selected evidence and no check, accuracy on synthetic data rises from 34\% to 60\% for small models, from 36\% to 74\% for DeepSeek-V3.2 and from 45\% to 84\% for DeepSeek-V4.1-Flash, significant for all nine models ($p<.001$), and wrongful approvals fall from 19\% to 9\%. On real data the six older models gain 8--19 points; the three newer ones, which already select well there, do not change significantly.
 
-\paragraph{What remains is a missing escalation.} Once code selects the records, models decide pay-or-block cases well (75\% on synthetic and 92\% on real for small models) but rarely escalate: recall of \review{} is 30\% and 10\% (Table~\ref{tab:anatomy}). They answer \hold{} instead; one Qwen3.5-9B trace reads ``Unresolved $\rightarrow$ HOLD''. This error never releases a payment. A prompt that defines the three decisions, and says that a provisional latest record still controls, raises escalation recall to 78\% and 54\% (Appendix~\ref{app:define}).
+\paragraph{What remains is a missing escalation.} Once code selects the records, models decide pay-or-block cases well (75\% on synthetic and 92\% on real for small models) but rarely escalate: recall of \review{} is 30\% and 10\% (Table~\ref{tab:anatomy}). They answer \hold{} instead; one Qwen3.5-9B trace reads ``Unresolved $\rightarrow$ HOLD''. A prompt that defines the three decisions, and says that a provisional latest record still controls, raises escalation recall to 78\% and 54\% (Appendix~\ref{app:define}).
 
 \paragraph{The combined system.} Code-selected evidence, decision definitions and the check together reach 79\% accuracy on synthetic and 86\% on real data for small models, with 1\% and 5\% wrongful approvals and 11\% and 8\% unnecessary escalations. Counting only pay versus do-not-pay, small models are right in 89\% and 91\% of cases, up from 58\% and 61\%. Qwen4-35B and DeepSeek-V4.1-Flash reach 87--90\% on synthetic and 99--100\% on real data with at most 1\% wrongful approvals. Three exceptions mark the limits. Llama~3.1 8B stays at 64--66\% with 26--30\% unnecessary escalations. Gemma keeps 19\% wrongful approvals on real data, again by following the invoice log. And gpt-oss-120b does better on real data with the full archive and the check (95\%) than with the full system (87\%).
 
@@ -170,7 +169,7 @@ DeepSeek-V4.1-Fl. & 51 & 50 & 45 & 45 & 49 & 91 \\
 \label{tab:stress}
 \end{table}
 
-\paragraph{Archive size and two-record cases.} Small-model accuracy falls from 45\% with 4 records to 32\% with 12 and then stays flat (Table~\ref{tab:stress}). From 4 to 24 records all nine models lose 4--14 points ($p<.05$ for five). With the check, the share of escalated cases grows from 47\% to 88\% for small models (Appendix~\ref{app:stress}), so the check costs more exactly where selection is harder. Code-selected evidence is unaffected by construction. Under the two-record rule no model reaches, with the full archive, the 67\% that reading a single source would give (32--59\%). With code-selected evidence small models reach 74\% and the other four 91--98\%. The two-record policy names the decisions explicitly, which fits the finding above.
+\paragraph{Archive size and two-record cases.} Small-model accuracy falls from 45\% with 4 records to 32\% with 12 and then stays flat (Table~\ref{tab:stress}). From 4 to 24 records all nine models lose 4--14 points ($p<.05$ for five). With the check, the share of escalated cases grows from 47\% to 88\% for small models (Appendix~\ref{app:stress}), so the check costs more exactly where selection is harder. Under the two-record rule no model reaches, with the full archive, the 67\% that reading a single source would give (32--59\%). With code-selected evidence small models reach 74\% and the other four 91--98\%. The two-record policy names the decisions explicitly, which fits the finding above.
 
 \section{Related Work}
 
@@ -178,7 +177,7 @@ DeepSeek-V4.1-Fl. & 51 & 50 & 45 & 45 & 49 & 91 \\
 
 \paragraph{Versioned and conflicting evidence.} Models are misled by superseded documents \citep{sobhani2026tide,ahmed2026stale} and by conflicting sources \citep{cattan2025dragged}. \citet{reddy2026assembly} show for agent memory that separating evidence extraction from policy execution is where the gain comes from; our code-selected evidence is the same idea, tested on real purchase-to-pay histories.
 
-\paragraph{Gates and abstention.} Deterministic pre-execution gates raise task success in tool-using agents \citep{reddy2026reasonless}, and payment gates and authorization are scored in recent finance and enterprise benchmarks \citep{sharma2026finalitybench,zhao2026deputybench,srivastava2026cfagentbench}. Agents rarely abstain when they should \citep{liu2026agentabstain,luo2026agentic}, and \citet{sethi2026consistency} separate ranking, abstaining and correcting for confidence signals. We make the corresponding split for an evidence-citing action gate: how much of its benefit is forced escalation, and whether that escalation is better targeted than chance. Majority voting is known to stall on hard queries \citep{chen2024morecalls}; our self-consistency baseline agrees (Appendix~\ref{app:check}).
+\paragraph{Gates and abstention.} Deterministic pre-execution gates raise task success in tool-using agents \citep{reddy2026reasonless}, and payment gates and authorization are scored in recent finance and enterprise benchmarks \citep{sharma2026finalitybench,zhao2026deputybench,srivastava2026cfagentbench}. Agents rarely abstain when they should \citep{liu2026agentabstain,luo2026agentic}, and \citet{sethi2026consistency} separate ranking, abstaining and correcting for confidence signals. We make the corresponding split for an evidence-citing action gate: how much of its benefit is forced escalation, and whether that escalation is better targeted than chance.
 
 \section{Conclusion}
 
@@ -273,7 +272,7 @@ Table~\ref{tab:check} separates the model's own second answer from the executed 
 & \multicolumn{2}{c}{Own 2nd answer} & \multicolumn{3}{c}{Executed} & \multicolumn{2}{c}{Random esc.}
 & \multicolumn{2}{c}{Own 2nd answer} & \multicolumn{3}{c}{Executed} & \multicolumn{2}{c}{Random esc.} \\
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}\cmidrule(lr){11-13}\cmidrule(lr){14-15}
-Model & Acc & WA & Acc & WA & Esc & Acc & WA & Acc & WA & Esc & Acc & WA & Acc & WA \\
+Model & Acc & WA & Acc & WA & Esc & Acc & WA & Acc & WA & Acc & WA & Esc & Acc & WA \\
 \midrule
 % rows:check (written by analysis/paper_tables.py)
 Qwen3.5-9B & 37 & 28 & 49 & 3 & 79 & 34 & 7 & 57 & 31 & 46 & 18 & 54 & 44 & 15 \\

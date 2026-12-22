@@ -49,8 +49,8 @@ No AI model writes or labels any case. The answer key is computed by code from t
 
 ## Status
 
-- **Done:** three datasets; all runs (total API cost about $17); 4-page draft with appendix (`paper/main.tex`); 96 automated tests passing.
-- **Open:** compile the draft to confirm it fits 4 pages; 50 human labels; an anonymized repo; proof of student status; mentor review of the draft.
+- **Done:** three datasets; all runs (total API cost about $17); 4-page draft with appendix (`paper/main.tex`, compiles and fits); 96 automated tests passing.
+- **Open:** 50 human labels; an anonymized repo; proof of student status; mentor review of the draft.
 
 ## What is not solid yet
 
