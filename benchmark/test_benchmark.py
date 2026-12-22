@@ -122,6 +122,16 @@ class BenchmarkTest(unittest.TestCase):
         data = json.loads(LABELING.joinpath("labeling.html").read_text().split('type="application/json">')[1].split("</script>")[0])
         self.assertEqual(set(data[0]), {"episode", "question", "records", "archive_ids"})
 
+    def test_real_labeling_kit(self):
+        from benchmark.p2p import episodes as real_episodes
+        gold = {g["episode"]: g for _, g in real_episodes("p2p2")}
+        ids = (LABELING / "selected_real.txt").read_text().split()
+        self.assertEqual(Counter(gold[i]["decision"] for i in ids), dict.fromkeys(ACTIONS, 10))
+        self.assertEqual(len({gold[i]["root"] for i in ids}), 30)
+        data = json.loads(LABELING.joinpath("labeling_real.html").read_text().split('type="application/json">')[1].split("</script>")[0])
+        self.assertEqual(([d["episode"] for d in data], set(data[0])), (ids, {"episode", "question", "records", "archive_ids"}))
+        self.assertTrue(all(gold[d["episode"]]["decisive_id"] in d["archive_ids"] for d in data))
+
     def test_agreement(self):
         gold = {g["episode"]: g for _, g in TEST}
         sample = [g for g in gold.values()][:10]
